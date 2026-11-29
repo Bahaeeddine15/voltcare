@@ -285,7 +285,7 @@ def test_sessions_successives_sans_remise_a_zero():
         modele.pas(30)
     stop2 = modele.index_energie_wh
 
-    assert start1 == 0
+    assert start1 > 0   # index réel : le compteur ne part pas de 0 (voir test_redemarrage.py)
     assert stop1 > start1
     assert start2 == stop1
     assert stop2 > start2

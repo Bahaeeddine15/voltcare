@@ -11,7 +11,7 @@ Voir la fiche de conception : simulator/VC-75(VC-33)_safia_mesures.md
 import math
 import random
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 from config import BorneConfig
 
@@ -85,6 +85,21 @@ def _valider_nombre(valeur, nom: str, *, positif_strict: bool) -> float:
     return float(valeur)
 
 
+def _index_initial_wh(puissance_max_w: float, mise_en_service: date,
+                      maintenant: datetime | None = None) -> float:
+    """Index de départ du compteur d'énergie (Wh).
+
+    Un vrai compteur ne revient jamais à zéro. On part de l'énergie que la
+    borne aurait délivrée à puissance maximale depuis sa mise en service :
+    la simulation ne peut jamais dépasser la puissance maximale, donc après
+    un redémarrage l'index repart toujours au-dessus de sa dernière valeur.
+    """
+    maintenant = maintenant or datetime.now()
+    debut = datetime.combine(mise_en_service, datetime.min.time())
+    heures = max(0.0, (maintenant - debut).total_seconds() / 3600.0)
+    return puissance_max_w * heures
+
+
 def _age_mois(mise_en_service: date) -> int:
     """Nombre de mois écoulés depuis la mise en service (borné à 0)."""
     today = date.today()
@@ -118,8 +133,11 @@ class ModeleMesures:
         )
 
         # Compteur d'énergie cumulatif : conservé en float pour éviter la dérive
-        # due à la troncature, exposé en entier Wh.
-        self._energie_wh_float = 0.0
+        # due à la troncature, exposé en entier Wh. Il ne part pas de 0 pour
+        # ne jamais « reculer » après un redémarrage du simulateur.
+        self._energie_wh_float = _index_initial_wh(
+            self._puissance_max_w, borne.date_mise_en_service
+        )
 
         self._en_charge = False
         self._surchauffe_c = 0.0

@@ -122,8 +122,10 @@ Les 15 bornes doivent ensuite être affichées avec leurs stations, fabricants, 
 Depuis le dossier `simulator` :
 
 ```powershell
-python -m pytest -v
+python -m pytest -v --ignore=tests/test_csms.py
 ```
+
+`tests/test_csms.py` a besoin du serveur central déjà lancé (`python csms.py`) ; les autres tests, dont `tests/test_borne.py`, démarrent le serveur eux-mêmes et n'ont pas besoin de Mosquitto.
 
 Les tests vérifient notamment :
 
@@ -152,7 +154,45 @@ Le broker doit être accessible sur :
 localhost:1883
 ```
 
-## 10. Remarques
+## 10. Lancer la simulation (VC-74)
+
+Il faut **2 terminaux**, tous les deux dans le dossier `simulator` avec le `.venv` activé, et Mosquitto démarré (section 9).
+
+**Terminal 1 — serveur central OCPP**
+
+```powershell
+python csms.py
+```
+
+**Terminal 2 — les bornes**
+
+```powershell
+python main.py                       # les 15 bornes
+python main.py --bornes 3            # MRK-001 à MRK-003 (pour tester)
+python main.py --codes MRK-001       # une borne précise
+python main.py --seed 42             # simulation reproductible
+```
+
+Chaque borne envoie BootNotification puis `Available`, un Heartbeat toutes les 60 s, des MeterValues toutes les 30 s, et enchaîne des sessions de recharge aléatoires (`Preparing` → `Charging` → `Finishing` → `Available`) avec les badges `CLI-0001` à `CLI-0003` (et parfois un badge inconnu).
+
+Pour voir les messages publiés (troisième terminal) :
+
+```powershell
+docker exec -it voltcare-mosquitto mosquitto_sub -u voltcare -P <mot_de_passe> -t "voltcare/bornes/#" -v
+```
+
+**Mode démo** : les durées sont réglables dans le `.env` (voir `.env.example`), par exemple des sessions de 1 à 2 minutes pour que ça bouge à l'écran :
+
+```text
+PAUSE_MIN_S=20
+PAUSE_MAX_S=60
+SESSION_MIN_S=60
+SESSION_MAX_S=120
+```
+
+`Ctrl+C` arrête les bornes.
+
+## 11. Remarques
 
 - Le port MQTT est `1883`.
 - Le port OCPP configuré est `9000`. Il est destiné au serveur OCPP et ne signifie pas que ce serveur est déjà démarré.
