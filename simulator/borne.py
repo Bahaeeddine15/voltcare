@@ -101,6 +101,7 @@ class Borne(ChargePoint):
         self._session_annulee = asyncio.Event()
         self._verrou = asyncio.Lock()        # un seul message OCPP « métier » à la fois
         self._heartbeat_s = INTERVALLE_HEARTBEAT_S
+        self._surchauffe_en_cours = False
 
     # --------------------------------------------------------
     # Envoi des messages OCPP
@@ -242,9 +243,11 @@ class Borne(ChargePoint):
         """Commande « reparer » : Available / NoError, température normale."""
         async with self._verrou:
             self.mesures.arreter_surchauffe()
+            self._surchauffe_en_cours = False
             self._en_panne.clear()
             await self.envoyer_statut(ChargePointStatus.available)
             self._reparee.set()
+            
 
     @property
     def en_panne(self) -> bool:
@@ -264,6 +267,21 @@ class Borne(ChargePoint):
             await asyncio.sleep(INTERVALLE_MESURES_S)
             await self.envoyer_mesures()
 
+            from pannes import (
+                surveiller_temperature,
+                declencher_panne_aleatoire,
+            )
+
+            # Vérifier si une surchauffe a atteint le seuil critique.
+            panne_temperature = await surveiller_temperature(
+                self,
+                self.mesures.temperature_c,
+            )
+
+            # Si aucune panne thermique, tenter une panne aléatoire.
+            if not panne_temperature:
+                await declencher_panne_aleatoire(self)
+                
     async def _attendre(self, duree_s: float) -> bool:
         """Attend duree_s ; renvoie False si la session est interrompue (panne)."""
         self._session_annulee.clear()
