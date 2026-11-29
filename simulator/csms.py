@@ -12,9 +12,11 @@ Les événements OCPP sont transmis au module MQTT publisher.py.
 
 import asyncio
 import logging
+import threading
+import time
 
 from datetime import datetime, timezone
-from itertools import count
+from pathlib import Path
 from urllib.parse import unquote
 
 from websockets.asyncio.server import serve
@@ -36,9 +38,45 @@ LOG = logging.getLogger("voltcare.csms")
 
 BORNES_CONNNUES = {borne.code for borne in BORNES}
 
-# Identifiants uniques pendant l'execution du CSMS.
-# La persistance apres redemarrage est hors du ticket.
-COMPTEUR_TRANSACTIONS = count(1)
+class CompteurTransactions:
+    """Identifiants de transaction qui ne se repetent jamais, meme apres un
+    redemarrage du CSMS.
+
+    Salesforce identifie une session par {code_borne}-{transaction_id}
+    (Cle_Session__c, upsert) : un identifiant reutilise ecraserait une
+    ancienne session. Le compteur repart donc du plus grand de :
+      - le dernier identifiant sauvegarde dans data/dernier_transaction_id.txt
+      - l'heure actuelle en secondes (si le fichier a ete supprime)
+    """
+
+    def __init__(self, fichier: Path):
+        self._fichier = fichier
+        self._verrou = threading.Lock()
+        self._dernier = max(self._lire(), int(time.time()))
+
+    def _lire(self) -> int:
+        try:
+            return int(self._fichier.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return 0
+
+    def __next__(self) -> int:
+        with self._verrou:
+            self._dernier += 1
+            try:
+                self._fichier.parent.mkdir(parents=True, exist_ok=True)
+                self._fichier.write_text(str(self._dernier), encoding="utf-8")
+            except OSError:
+                LOG.exception("Impossible de sauvegarder le dernier transaction_id")
+            return self._dernier
+
+    def __iter__(self):
+        return self
+
+
+COMPTEUR_TRANSACTIONS = CompteurTransactions(
+    Path(__file__).resolve().parent / "data" / "dernier_transaction_id.txt"
+)
 
 
 def utc_iso():
