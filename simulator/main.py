@@ -16,7 +16,6 @@ import logging
 from borne import Borne, lancer_borne
 from config import BORNES, validate_configuration
 
-
 def choisir_bornes(nombre: int | None, codes: list[str] | None):
     if codes:
         inconnus = set(codes) - {b.code for b in BORNES}
@@ -25,16 +24,108 @@ def choisir_bornes(nombre: int | None, codes: list[str] | None):
         return [b for b in BORNES if b.code in codes]
     return BORNES[:nombre] if nombre else list(BORNES)
 
+async def console_commandes(bornes: dict[str, Borne]) -> None:
+    """Console interactive de gestion des pannes (VC-76)."""
+    from pannes import injecter_panne
+
+    print("\n=== Console VoltCare — VC-76 ===")
+    print("Commandes disponibles :")
+    print("  panne CODE surchauffe")
+    print("  panne CODE CODE_ERREUR")
+    print("  reparer CODE")
+    print("  etat")
+    print("  quitter\n")
+
+    while True:
+        commande = (await asyncio.to_thread(input, "VoltCare> ")).strip()
+        elements = commande.split()
+
+        if not elements:
+            continue
+
+        action = elements[0].lower()
+
+        if action == "quitter":
+            print("Arrêt de la console.")
+            return
+
+        if action == "etat":
+            print("\n--- État des 15 bornes ---")
+
+            for config in BORNES:
+                borne = bornes.get(config.code)
+
+                if borne is None:
+                    print(f"{config.code} : Non connectée")
+                else:
+                    print(
+                        f"{config.code} : "
+                        f"{borne.statut} / {borne.code_erreur}"
+                    )
+
+            print()
+            continue
+
+        if action == "panne":
+            if len(elements) != 3:
+                print("Usage : panne CODE surchauffe|CODE_ERREUR")
+                continue
+
+            code, type_panne = elements[1], elements[2]
+            borne = bornes.get(code)
+
+            if borne is None:
+                print(f"Borne {code} non connectée.")
+                continue
+
+            try:
+                await injecter_panne(borne, type_panne)
+                print(f"Panne demandée sur {code} : {type_panne}")
+            except ValueError as erreur:
+                print(f"Erreur : {erreur}")
+
+            continue
+
+        if action == "reparer":
+            if len(elements) != 2:
+                print("Usage : reparer CODE")
+                continue
+
+            code = elements[1]
+            borne = bornes.get(code)
+
+            if borne is None:
+                print(f"Borne {code} non connectée.")
+                continue
+
+            await borne.reparer()
+            print(f"Réparation demandée sur {code}.")
+            continue
+
+        print("Commande inconnue. Utilise : panne, reparer, etat ou quitter.")
+
 
 async def lancer(configs, bornes: dict[str, Borne], seed: int | None = None) -> None:
     taches = [
-        lancer_borne(config, bornes, seed=None if seed is None else seed + i)
+        asyncio.create_task(
+            lancer_borne(
+                config,
+                bornes,
+                seed=None if seed is None else seed + i,
+            )
+        )
         for i, config in enumerate(configs)
     ]
-    resultats = await asyncio.gather(*taches, return_exceptions=True)
-    for config, resultat in zip(configs, resultats):
-        if isinstance(resultat, Exception):
-            logging.getLogger("voltcare").error("[%s] Arrêtée : %r", config.code, resultat)
+
+    tache_console = asyncio.create_task(console_commandes(bornes))
+
+    try:
+        await tache_console
+    finally:
+        for tache in taches:
+            tache.cancel()
+
+        await asyncio.gather(*taches, return_exceptions=True)
 
 
 def main() -> None:
