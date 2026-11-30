@@ -47,7 +47,6 @@ def hors_ligne(monkeypatch, tmp_path):
     monkeypatch.setattr(publisher.mqtt, "Client", lambda *a, **k: client)
     monkeypatch.setattr(publisher, "MQTT_USERNAME", "u")
     monkeypatch.setattr(publisher, "MQTT_PASSWORD", "p")
-    monkeypatch.setattr(publisher, "CSV_LOG_PATH", tmp_path / "messages.csv")
     monkeypatch.setattr(publisher, "FILE_QOS1_PATH", tmp_path / "file_qos1.sqlite")
     monkeypatch.setattr(publisher, "_client", None)
     monkeypatch.setattr(publisher, "_file", None)

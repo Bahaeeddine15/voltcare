@@ -1,4 +1,3 @@
-import csv
 import json
 import time
 from datetime import datetime
@@ -59,7 +58,9 @@ def fake_mqtt(monkeypatch, tmp_path):
     monkeypatch.setattr(publisher, "MQTT_PASSWORD", "secret")
     monkeypatch.setattr(publisher, "MQTT_HOST", "localhost")
     monkeypatch.setattr(publisher, "MQTT_PORT", 1883)
-    monkeypatch.setattr(publisher, "CSV_LOG_PATH", tmp_path / "messages.csv")
+    client.historique = []         # messages transmis à historique.enregistrer
+    monkeypatch.setattr(publisher, "enregistrer",
+                        lambda topic, message: client.historique.append((topic, message)))
     monkeypatch.setattr(publisher, "FILE_QOS1_PATH", tmp_path / "file_qos1.sqlite")
     monkeypatch.setattr(publisher, "_client", None)
     monkeypatch.setattr(publisher, "_file", None)
@@ -91,7 +92,7 @@ def _flush():
         ("heartbeat", {}, 0, False),
     ],
 )
-def test_publier_envelope_topics_qos_retain_and_csv(
+def test_publier_envelope_topics_qos_retain_and_historique(
     fake_mqtt, message_type, data, expected_qos, expected_retain
 ):
     message = publisher.publier(message_type, "MRK-001", data)
@@ -108,12 +109,9 @@ def test_publier_envelope_topics_qos_retain_and_csv(
     assert set(message) == {"version", "message_id", "code_borne", "horodatage", *data.keys()}
     assert datetime.fromisoformat(message["horodatage"].replace("Z", "+00:00"))
 
-    with publisher.CSV_LOG_PATH.open(encoding="utf-8", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    assert rows == [{
-        "topic": topic,
-        "payload": json.dumps(message, ensure_ascii=False, separators=(",", ":")),
-    }]
+    # Un seul historique : celui de historique.py, plus de messages.csv.
+    assert fake_mqtt.historique == [(topic, message)]
+    assert not hasattr(publisher, "CSV_LOG_PATH")
 
 
 def test_qos1_supprime_seulement_apres_puback(fake_mqtt):

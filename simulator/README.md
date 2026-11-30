@@ -21,7 +21,7 @@ simulator/
 ```
 
 - `config.py` : configuration des 15 bornes et paramètres de connexion.
-- `publisher.py` : publication MQTT des six types du contrat v1.0 ; les métadonnées `boot` sont reprises depuis `BORNES` dans `config.py`, et chaque message est copié dans `messages.csv`.
+- `publisher.py` : publication MQTT des six types du contrat v1.0 ; les métadonnées `boot` sont reprises depuis `BORNES` dans `config.py`, et chaque message est transmis à `historique.py`, seul enregistreur CSV du simulateur.
 - `requirements.txt` : dépendances Python nécessaires.
 - `.env` : variables d'environnement privées.
 - `.env.example` : modèle de configuration à copier.
@@ -94,7 +94,7 @@ OCPP_PORT=9000
 Remplacer `VOTRE_MOT_DE_PASSE` par le mot de passe choisi lors de la création du fichier `mosquitto/passwd`.
 
 Les identifiants doivent correspondre à ceux configurés dans Mosquitto.
-`publisher.publier(type, code_borne, donnees)` publie les champs métier dans l'enveloppe v1.0. Pour `boot`, les champs de configuration sont complétés depuis `BORNES` lorsqu'un code connu est utilisé. Le fichier `messages.csv` conserve une ligne par message accepté par le client MQTT ; son emplacement peut être remplacé avec `CSV_LOG_PATH`.
+`publisher.publier(type, code_borne, donnees)` publie les champs métier dans l'enveloppe v1.0. Pour `boot`, les champs de configuration sont complétés depuis `BORNES` lorsqu'un code connu est utilisé. Chaque message publié est ajouté à l'historique brut de `historique.py` (`data/`) ; l'ancien journal `messages.csv` a été supprimé car il faisait doublon.
 
 **Important :**
 - Ne jamais partager son fichier `.env` sur Git.

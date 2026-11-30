@@ -1,4 +1,3 @@
-import csv
 import json
 import logging
 import os
@@ -18,7 +17,6 @@ from file_qos1 import FileQoS1
 
 LOGGER = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
-CSV_LOG_PATH = Path(os.getenv("CSV_LOG_PATH", str(BASE_DIR / "messages.csv")))
 
 # File durable des événements QoS 1 (VC-82 phase 2).
 FILE_QOS1_PATH = Path(os.getenv("FILE_QOS1_PATH", str(BASE_DIR / "data" / "file_qos1.sqlite")))
@@ -77,7 +75,6 @@ _OPTIONAL_FIELDS = {
 _client: mqtt.Client | None = None
 _file: FileQoS1 | None = None
 _client_lock = threading.Lock()
-_csv_lock = threading.Lock()
 _connected = threading.Event()
 
 
@@ -149,27 +146,6 @@ def _get_client() -> mqtt.Client:
     return client
 
 
-def _enregistrer_csv(topic: str, message: Mapping[str, Any]) -> None:
-    with _csv_lock:
-        CSV_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        write_header = not CSV_LOG_PATH.exists() or CSV_LOG_PATH.stat().st_size == 0
-
-        with CSV_LOG_PATH.open("a", encoding="utf-8", newline="") as fichier:
-            writer = csv.DictWriter(fichier, fieldnames=("topic", "payload"))
-            if write_header:
-                writer.writeheader()
-            writer.writerow(
-                {
-                    "topic": topic,
-                    "payload": json.dumps(
-                        message,
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    ),
-                }
-            )
-
-
 def publier(type: str, code_borne: str, donnees: Mapping[str, Any]) -> dict[str, Any]:
     """Publie un message conforme au contrat MQTT VoltCare v1.0."""
     if type not in _MESSAGE_TYPES:
@@ -238,13 +214,7 @@ def publier(type: str, code_borne: str, donnees: Mapping[str, Any]) -> dict[str,
         # QoS 0 (meter, heartbeat) : best-effort, jamais persisté (protection 7).
         _publier_vers_paho(topic, payload, qos, retain)
 
-    # Enregistrement dans l'historique structure du simulateur.
+    # Historique brut pour l'IA : un seul CSV, celui de historique.py (VC-77).
     enregistrer(topic, message)
-
-    try:
-        _enregistrer_csv(topic, message)
-    except OSError:
-        LOGGER.exception("Impossible d'enregistrer le message MQTT dans le CSV.")
-        raise
 
     return message
