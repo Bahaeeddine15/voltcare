@@ -13,11 +13,16 @@ import paho.mqtt.client as mqtt
 from config import BORNES, MQTT_HOST, MQTT_PASSWORD, MQTT_PORT, MQTT_USERNAME
 
 from historique import enregistrer
+from file_qos1 import FileQoS1
 
 
 LOGGER = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 CSV_LOG_PATH = Path(os.getenv("CSV_LOG_PATH", str(BASE_DIR / "messages.csv")))
+
+# File durable des événements QoS 1 (VC-82 phase 2).
+FILE_QOS1_PATH = Path(os.getenv("FILE_QOS1_PATH", str(BASE_DIR / "data" / "file_qos1.sqlite")))
+FILE_QOS1_CAPACITE = int(os.getenv("FILE_QOS1_CAPACITE", "10000"))
 
 _MESSAGE_TYPES = {
     "boot": (1, False),
@@ -70,6 +75,7 @@ _OPTIONAL_FIELDS = {
 }
 
 _client: mqtt.Client | None = None
+_file: FileQoS1 | None = None
 _client_lock = threading.Lock()
 _csv_lock = threading.Lock()
 _connected = threading.Event()
@@ -78,6 +84,9 @@ _connected = threading.Event()
 def _on_connect(client, userdata, flags, reason_code, properties=None) -> None:
     if reason_code == mqtt.MQTT_ERR_SUCCESS:
         _connected.set()
+        # Rétablissement : rejouer les QoS 1 non confirmés (dans l'ordre).
+        if _file is not None:
+            _file.rejouer()
     else:
         LOGGER.error("Connexion MQTT refusée (code %s).", reason_code)
 
@@ -86,7 +95,35 @@ def _on_disconnect(client, userdata, reason_code, properties=None) -> None:
     _connected.clear()
 
 
+def _on_publish(client, userdata, mid) -> None:
+    # PUBACK reçu (QoS 1) : la file supprime le message correspondant.
+    if _file is not None:
+        _file.confirmer(mid)
+
+
+def _publier_vers_paho(topic: str, payload: str, qos: int, retain: bool) -> int | None:
+    """Publie si le client est connecté ; renvoie le mid, sinon None (rejeu plus tard)."""
+    if _client is None or not _connected.is_set():
+        return None
+    info = _client.publish(topic, payload, qos=qos, retain=retain)
+    return info.mid if info.rc == mqtt.MQTT_ERR_SUCCESS else None
+
+
+def _get_file() -> FileQoS1:
+    global _file
+    with _client_lock:
+        if _file is None:
+            _file = FileQoS1(FILE_QOS1_PATH, _publier_vers_paho, capacite=FILE_QOS1_CAPACITE)
+    return _file
+
+
 def _get_client() -> mqtt.Client:
+    """Crée le client paho (une fois) et démarre sa boucle, sans bloquer.
+
+    On n'attend plus la connexion : les QoS 1 sont persistés puis rejoués à la
+    reconnexion, et les QoS 0 sont best-effort. Aucun message n'immobilise un
+    thread pendant une coupure (VC-82 phase 2, protection 7).
+    """
     global _client
 
     with _client_lock:
@@ -96,21 +133,19 @@ def _get_client() -> mqtt.Client:
                     "MQTT_USERNAME et MQTT_PASSWORD doivent être définis dans .env."
                 )
 
-            client = mqtt.Client()
+            # VERSION1 explicite : signatures de callbacks maîtrisées (paho 2.x).
+            client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1)
             client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
             client.reconnect_delay_set(min_delay=1, max_delay=120)
             client.on_connect = _on_connect
             client.on_disconnect = _on_disconnect
+            client.on_publish = _on_publish
             client.connect_async(MQTT_HOST, MQTT_PORT, keepalive=60)
             client.loop_start()
             _client = client
         else:
             client = _client
 
-    if not _connected.wait(timeout=10):
-        raise RuntimeError(
-            f"Connexion MQTT impossible sur {MQTT_HOST}:{MQTT_PORT} après 10 secondes."
-        )
     return client
 
 
@@ -185,11 +220,23 @@ def publier(type: str, code_borne: str, donnees: Mapping[str, Any]) -> dict[str,
     qos, retain = _MESSAGE_TYPES[type]
     payload = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
 
-    result = _get_client().publish(topic, payload, qos=qos, retain=retain)
-    if result.rc != mqtt.MQTT_ERR_SUCCESS:
-        raise RuntimeError(
-            f"Échec de publication MQTT sur {topic} (code {result.rc})."
+    # La file persistante est initialisée AVANT le client MQTT : loop_start()
+    # peut déclencher on_connect (donc le rejeu) dès la première connexion, et
+    # `_file` doit déjà exister pour que les QoS 1 d'un run précédent soient
+    # rejoués (VC-82, correctif I1).
+    _get_file()
+    _get_client()  # garantit client + boucle réseau démarrés (non bloquant)
+
+    if qos >= 1:
+        # Durable d'abord : écrit puis confirmé au PUBACK, rejoué à la reconnexion.
+        # Une erreur (disque, saturation) remonte à l'appelant pour qu'il
+        # n'effectue pas de confirmation métier (VC-82, protections 4 et 5).
+        _get_file().enqueuer_durable(
+            message["message_id"], topic, payload, qos, retain
         )
+    else:
+        # QoS 0 (meter, heartbeat) : best-effort, jamais persisté (protection 7).
+        _publier_vers_paho(topic, payload, qos, retain)
 
     # Enregistrement dans l'historique structure du simulateur.
     enregistrer(topic, message)
