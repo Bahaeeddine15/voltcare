@@ -11,21 +11,31 @@ Il centralise les caractéristiques des bornes et les paramètres nécessaires �
 ```text
 simulator/
 ├── config.py
+├── main.py
+├── borne.py
+├── csms.py
+├── mesures.py
+├── pannes.py
 ├── publisher.py
 ├── requirements.txt
 ├── .env
 ├── .env.example
 └── tests/
-    ├── test_config.py
-    └── test_publisher.py
+    ├── test_contrat_mqtt.py
+    ├── test_mesures.py
+    ├── test_pannes.py
+    ├── test_mqtt_integration.py
+    └── ...
 ```
 
 - `config.py` : configuration des 15 bornes et paramètres de connexion.
+- `main.py`, `borne.py`, `csms.py` : lancement, simulation OCPP des bornes et serveur central.
+- `mesures.py`, `pannes.py` : mesures physiques et injection/réparation des pannes.
 - `publisher.py` : publication MQTT des six types du contrat v1.0 ; les métadonnées `boot` sont reprises depuis `BORNES` dans `config.py`, et chaque message est transmis à `historique.py`, seul enregistreur CSV du simulateur.
 - `requirements.txt` : dépendances Python nécessaires.
 - `.env` : variables d'environnement privées.
 - `.env.example` : modèle de configuration à copier.
-- `tests/` : tests automatisés de la configuration et de la publication.
+- `tests/` : tests unitaires, validation JSON Schema et test d'intégration MQTT réel.
 
 Le dossier `.venv/` est créé localement par chaque développeur et ne doit pas être versionné.
 
@@ -119,23 +129,27 @@ Les 15 bornes doivent ensuite être affichées avec leurs stations, fabricants, 
 
 ## 8. Exécuter les tests
 
-Depuis le dossier `simulator` :
+Depuis le dossier `simulator` avec l'environnement virtuel activé :
 
 ```powershell
-python -m pytest -v --ignore=tests/test_csms.py
+python -m pytest -v
 ```
 
-`tests/test_csms.py` a besoin du serveur central déjà lancé (`python csms.py`) ; les autres tests, dont `tests/test_borne.py`, démarrent le serveur eux-mêmes et n'ont pas besoin de Mosquitto.
+Les tests OCPP démarrent leur serveur localement. Le test Mosquitto utilise le broker Docker et les identifiants de `.env`; il est ignoré si le broker n'est pas accessible. Pour exécuter explicitement le test d'intégration, démarrez d'abord Mosquitto depuis la racine du dépôt (`docker compose up -d mosquitto`), puis lancez depuis `simulator` :
 
-Les tests vérifient notamment :
+```powershell
+python -m pytest -v tests/test_mqtt_integration.py
+```
 
-- Le nombre total de bornes.
-- L'unicité des codes.
-- La présence de cinq bornes par ville.
-- La cohérence des affectations aux stations.
-- La validation générale de la configuration.
+La suite de tests automatisés vérifie notamment :
 
-Les tests doivent se terminer sans erreur.
+- `tests/test_contrat_mqtt.py` : les six types (`boot`, `status`, `session/start`, `session/stop`, `meter`, `heartbeat`) sont validés contre les schémas JSON du contrat, y compris les champs requis, les types et les valeurs autorisées.
+- `tests/test_publisher.py` : vérifie les topics et les réglages QoS/retain attendus pour chaque type de message.
+- `tests/test_borne.py` et `tests/test_pannes.py` : vérifient le cycle d'une session ainsi que les transitions `Available` → `Faulted` → `Available` lors d'une panne et de sa réparation.
+- `tests/test_mesures.py` : vérifie notamment que le compteur d'énergie ne diminue pas et que la température reste dans la borne définie par le modèle thermique.
+- `tests/test_mqtt_integration.py` : avec Mosquitto actif, démarre un CSMS local et trois bornes, puis vérifie la réception réelle et la conformité de leurs messages `boot`, `status` et `meter`.
+
+L'intégration utilise les identifiants MQTT configurés dans `.env`. Si le broker n'est pas accessible, elle est ignorée dans l'exécution générale; lance la commande dédiée avec Docker actif pour vérifier effectivement le transport.
 
 ## 9. Démarrage du broker MQTT
 
@@ -175,6 +189,18 @@ python main.py --seed 42             # simulation reproductible
 
 Chaque borne envoie BootNotification puis `Available`, un Heartbeat toutes les 60 s, des MeterValues toutes les 30 s, et enchaîne des sessions de recharge aléatoires (`Preparing` → `Charging` → `Finishing` → `Available`) avec les badges `CLI-0001` à `CLI-0003` (et parfois un badge inconnu).
 
+Dans le terminal des bornes, la console interactive accepte :
+
+```text
+panne MRK-001 surchauffe
+panne MRK-001 GroundFailure
+reparer MRK-001
+etat
+quitter
+```
+
+La première commande injecte une surchauffe progressive; la deuxième déclenche directement une panne OCPP. `reparer` remet la borne à `Available`, et `etat` affiche l'état des bornes lancées.
+
 Pour voir les messages publiés (troisième terminal) :
 
 ```powershell
@@ -194,6 +220,7 @@ SESSION_MAX_S=120
 
 ## 11. Remarques
 
+- Les historiques CSV sont écrits dans `simulator/data/`, avec un fichier quotidien nommé `historique_YYYY-MM-DD.csv`.
 - Le port MQTT est `1883`.
 - Le port OCPP configuré est `9000`. Il est destiné au serveur OCPP et ne signifie pas que ce serveur est déjà démarré.
 - Chaque développeur configure son propre environnement local.

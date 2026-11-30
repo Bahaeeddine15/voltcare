@@ -243,6 +243,7 @@ async def test_arret_borne_en_panne_preserve_faulted(publies, rapide, monkeypatc
     try:
         bornes, taches = await _lancer([BORNES[0]], arret, monkeypatch, port)
         await _attendre(lambda: _compter(publies, "boot") >= 1)
+        await _attendre(lambda: _compter(publies, "status") >= 1)
         borne = bornes[CODE]
         await borne.passer_en_panne("GroundFailure", "défaut simulé")
         assert borne.statut == "Faulted"
