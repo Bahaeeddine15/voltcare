@@ -2,14 +2,27 @@
 import asyncio
 
 import pytest
+import pytest_asyncio
 import websockets
 from ocpp.v16 import ChargePoint, call
+from websockets.asyncio.server import serve
+
+import csms
+
+
+@pytest_asyncio.fixture
+async def serveur_central(monkeypatch):
+    monkeypatch.setattr(csms, "publier", lambda *args, **kwargs: None)
+    async with serve(
+        csms.connexion_borne, "127.0.0.1", 0, subprotocols=["ocpp1.6"]
+    ) as serveur:
+        yield serveur.sockets[0].getsockname()[1]
 
 
 @pytest.mark.asyncio
-async def test_boot_notification():
+async def test_boot_notification(serveur_central):
     async with websockets.connect(
-        "ws://localhost:9000/MRK-001",
+        f"ws://127.0.0.1:{serveur_central}/MRK-001",
         subprotocols=["ocpp1.6"]
     ) as websocket:
 
@@ -42,9 +55,9 @@ from ocpp.v16.enums import ChargePointErrorCode, ChargePointStatus
 
 
 @pytest.mark.asyncio
-async def test_status_notification():
+async def test_status_notification(serveur_central):
     async with websockets.connect(
-        "ws://localhost:9000/MRK-001",
+        f"ws://127.0.0.1:{serveur_central}/MRK-001",
         subprotocols=["ocpp1.6"]
     ) as websocket:
 
@@ -75,9 +88,9 @@ async def test_status_notification():
                 pass
 
 @pytest.mark.asyncio
-async def test_heartbeat():
+async def test_heartbeat(serveur_central):
     async with websockets.connect(
-        "ws://localhost:9000/MRK-001",
+        f"ws://127.0.0.1:{serveur_central}/MRK-001",
         subprotocols=["ocpp1.6"]
     ) as websocket:
 
@@ -105,9 +118,9 @@ from datetime import datetime, timezone
 
 
 @pytest.mark.asyncio
-async def test_start_transaction():
+async def test_start_transaction(serveur_central):
     async with websockets.connect(
-        "ws://localhost:9000/MRK-001",
+        f"ws://127.0.0.1:{serveur_central}/MRK-001",
         subprotocols=["ocpp1.6"]
     ) as websocket:
 
@@ -142,9 +155,9 @@ async def test_start_transaction():
                 pass
 
 @pytest.mark.asyncio
-async def test_meter_values():
+async def test_meter_values(serveur_central):
     async with websockets.connect(
-        "ws://localhost:9000/MRK-001",
+        f"ws://127.0.0.1:{serveur_central}/MRK-001",
         subprotocols=["ocpp1.6"]
     ) as websocket:
 
@@ -193,9 +206,9 @@ async def test_meter_values():
                 pass
 
 @pytest.mark.asyncio
-async def test_stop_transaction():
+async def test_stop_transaction(serveur_central):
     async with websockets.connect(
-        "ws://localhost:9000/MRK-001",
+        f"ws://127.0.0.1:{serveur_central}/MRK-001",
         subprotocols=["ocpp1.6"]
     ) as websocket:
 
@@ -248,9 +261,9 @@ async def test_stop_transaction():
                 pass
 
 @pytest.mark.asyncio
-async def test_session_complete():
+async def test_session_complete(serveur_central):
     async with websockets.connect(
-        "ws://localhost:9000/MRK-001",
+        f"ws://127.0.0.1:{serveur_central}/MRK-001",
         subprotocols=["ocpp1.6"]
     ) as websocket:
 

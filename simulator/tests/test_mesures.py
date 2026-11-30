@@ -11,6 +11,8 @@ import config
 from config import BORNES, BorneConfig
 from mesures import (
     DT_MAX_S,
+    COEFF_VIEILLISSEMENT_C_PAR_MOIS,
+    K_ECHAUFFEMENT_C,
     NB_PHASES,
     SURCHAUFFE_DEFAUT_C,
     TENSION_MAX_V,
@@ -229,6 +231,22 @@ def test_injection_surchauffe_progressive():
     surchauffe = temperature_stable(modele, 80)
     # À terme, la température d'équilibre a bien monté d'environ 35 °C.
     assert 30.0 <= (surchauffe - equilibre) <= 38.0
+
+
+def test_temperature_reste_bornee_a_l_equilibre_thermique():
+    modele = ModeleMesures(faire_borne(age_mois=12), seed=29)
+    modele.demarrer_session()
+    modele.injecter_surchauffe(SURCHAUFFE_DEFAUT_C)
+    borne_superieure = (
+        T_AMBIANT_C
+        + K_ECHAUFFEMENT_C
+        + 12 * COEFF_VIEILLISSEMENT_C_PAR_MOIS
+        + SURCHAUFFE_DEFAUT_C
+    )
+
+    for _ in range(500):
+        mesure = modele.pas(30)
+        assert T_AMBIANT_C <= mesure.temperature_c <= borne_superieure
 
 
 def test_arret_surchauffe_fait_redescendre():
