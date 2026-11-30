@@ -513,6 +513,21 @@ class Borne(ChargePoint):
         if self.transaction_id is not None:
             self.session_interrompue_par_reconnexion = True
 
+    async def _initialiser(self, reprise: bool) -> None:
+        """BootNotification puis statut (et clôture d'une session interrompue)."""
+        await self.envoyer_boot()
+        if self.session_interrompue_par_reconnexion:
+            # Session à clôturer AVANT de démarrer la boucle de sessions :
+            #  - reprise=True  : reconnexion même process (statut mémoire fiable) ;
+            #  - reprise=False : restauration après redémarrage complet.
+            if reprise:
+                await self.envoyer_statut(self.statut, self.code_erreur)
+            await self._reconcilier_session_interrompue()
+        elif reprise:
+            await self.envoyer_statut(self.statut, self.code_erreur)
+        else:
+            await self.envoyer_statut(ChargePointStatus.available)
+
     async def demarrer(self, *, reprise: bool = False) -> None:
         """Démarre la borne : écoute OCPP, boot, statut, puis les 3 boucles.
 
@@ -524,20 +539,25 @@ class Borne(ChargePoint):
         la sortie : aucune boucle heartbeat/mesures ne survit à une déconnexion,
         donc aucune duplication après plusieurs reconnexions.
         """
-        taches: list[asyncio.Task] = [asyncio.create_task(self.start())]
+        ecoute = asyncio.create_task(self.start())
+        taches: list[asyncio.Task] = [ecoute]
         try:
-            await self.envoyer_boot()
-            if self.session_interrompue_par_reconnexion:
-                # Session à clôturer AVANT de démarrer la boucle de sessions :
-                #  - reprise=True  : reconnexion même process (statut mémoire fiable) ;
-                #  - reprise=False : restauration après redémarrage complet.
-                if reprise:
-                    await self.envoyer_statut(self.statut, self.code_erreur)
-                await self._reconcilier_session_interrompue()
-            elif reprise:
-                await self.envoyer_statut(self.statut, self.code_erreur)
-            else:
-                await self.envoyer_statut(ChargePointStatus.available)
+            # Le démarrage (boot, statut, réconciliation) tourne en parallèle de
+            # l'écoute OCPP : si la connexion tombe pendant ces appels, l'écoute
+            # se termine et on abandonne tout de suite, au lieu d'attendre la
+            # réponse jusqu'au timeout OCPP (30 s) avant de se reconnecter.
+            initialisation = asyncio.create_task(self._initialiser(reprise))
+            try:
+                await asyncio.wait({ecoute, initialisation}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                if not initialisation.done():
+                    initialisation.cancel()
+                    await asyncio.gather(initialisation, return_exceptions=True)
+            if initialisation.cancelled():
+                ecoute.result()          # propage la déconnexion (ConnectionClosed…)
+                raise ConnectionError(f"{self.code} : écoute OCPP terminée pendant le démarrage")
+            initialisation.result()      # propage une éventuelle erreur de démarrage
+
             boucles = [
                 asyncio.create_task(self._boucle_heartbeat()),
                 asyncio.create_task(self._boucle_mesures()),
