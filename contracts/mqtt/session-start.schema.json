@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voltcare.local/contracts/mqtt/session-start.schema.json",
+  "title": "session/start — début de recharge",
+  "description": "Topic voltcare/bornes/{code}/session/start, QoS 1, retain non (contrat §5.3).",
+  "type": "object",
+  "required": [
+    "version",
+    "message_id",
+    "code_borne",
+    "horodatage",
+    "connecteur_id",
+    "transaction_id",
+    "id_tag",
+    "compteur_debut_wh"
+  ],
+  "properties": {
+    "version": {
+      "$ref": "commun.schema.json#/$defs/version"
+    },
+    "message_id": {
+      "$ref": "commun.schema.json#/$defs/message_id"
+    },
+    "code_borne": {
+      "$ref": "commun.schema.json#/$defs/code_borne"
+    },
+    "horodatage": {
+      "$ref": "commun.schema.json#/$defs/horodatage"
+    },
+    "connecteur_id": {
+      "$ref": "commun.schema.json#/$defs/connecteur_id"
+    },
+    "transaction_id": {
+      "$ref": "commun.schema.json#/$defs/transaction_id"
+    },
+    "id_tag": {
+      "$ref": "commun.schema.json#/$defs/id_tag"
+    },
+    "compteur_debut_wh": {
+      "$ref": "commun.schema.json#/$defs/compteur_wh"
+    }
+  },
+  "additionalProperties": false
+}

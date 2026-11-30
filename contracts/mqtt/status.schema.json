@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voltcare.local/contracts/mqtt/status.schema.json",
+  "title": "status — changement de statut",
+  "description": "Topic voltcare/bornes/{code}/status, QoS 1, retain OUI (contrat §5.2).",
+  "type": "object",
+  "required": [
+    "version",
+    "message_id",
+    "code_borne",
+    "horodatage",
+    "connecteur_id",
+    "statut",
+    "code_erreur"
+  ],
+  "properties": {
+    "version": {
+      "$ref": "commun.schema.json#/$defs/version"
+    },
+    "message_id": {
+      "$ref": "commun.schema.json#/$defs/message_id"
+    },
+    "code_borne": {
+      "$ref": "commun.schema.json#/$defs/code_borne"
+    },
+    "horodatage": {
+      "$ref": "commun.schema.json#/$defs/horodatage"
+    },
+    "connecteur_id": {
+      "$ref": "commun.schema.json#/$defs/connecteur_id"
+    },
+    "statut": {
+      "$ref": "commun.schema.json#/$defs/statut"
+    },
+    "code_erreur": {
+      "$ref": "commun.schema.json#/$defs/code_erreur"
+    },
+    "info": {
+      "type": "string",
+      "maxLength": 50
+    }
+  },
+  "additionalProperties": false
+}
