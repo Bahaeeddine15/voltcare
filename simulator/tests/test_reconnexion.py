@@ -184,7 +184,10 @@ async def test_boot_et_statut_apres_reconnexion(publies, rapide, monkeypatch):
         await serveur.arreter()
         await asyncio.sleep(0.2)
         await serveur.demarrer()
-        await _attendre(lambda: _compter(publies, "boot") >= 2)
+        # Le statut part juste après le boot : attendre les deux (sinon le test
+        # dépend de la vitesse de la machine, il échouait parfois sous Windows).
+        await _attendre(lambda: _compter(publies, "boot") >= 2
+                        and any(t == "status" for t, _, _ in publies[marqueur:]))
 
         apres = publies[marqueur:]
         types = [t for t, c, _ in apres if c == CODE]
@@ -365,7 +368,11 @@ async def test_reconnexions_successives_sans_double_fin(publies, rapide, isole, 
 
         # 1re coupure : réconciliation (un seul session/stop).
         await _couper_connexion(borne)
-        await _attendre(lambda: borne.transaction_id is None)
+        # Attendre la reconnexion complète (2e boot) en plus de la clôture :
+        # sinon la 2e coupure peut viser l'ancienne connexion déjà fermée et
+        # n'avoir aucun effet (le test dépendait de la vitesse de la machine).
+        await _attendre(lambda: borne.transaction_id is None
+                        and _compter(publies, "boot") >= 2)
         # 2e coupure : plus de transaction active → pas de nouvelle fin.
         await _couper_connexion(borne)
         await _attendre(lambda: _compter(publies, "boot") >= 3)

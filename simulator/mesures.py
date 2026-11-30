@@ -5,7 +5,7 @@ session réseau ni statut de panne. Il produit, pas de temps après pas de temps
 des mesures cohérentes (énergie, puissance, tension, courant, température) que
 `borne.py` (VC-74) transforme en MeterValues OCPP.
 
-Voir la fiche de conception : simulator/VC-75(VC-33)_safia_mesures.md
+Voir la fiche de conception : docs/simulateur/VC-75(VC-33)_safia_mesures.md
 """
 
 import math
@@ -94,7 +94,10 @@ def _index_initial_wh(puissance_max_w: float, mise_en_service: date,
     la simulation ne peut jamais dépasser la puissance maximale, donc après
     un redémarrage l'index repart toujours au-dessus de sa dernière valeur.
     """
-    maintenant = maintenant or datetime.now()
+    # Arrondi à la seconde : deux modèles créés au même instant (ex. même seed)
+    # partent exactement du même index, sinon les microseconnes d'écart
+    # donnent parfois 1 Wh de différence après arrondi.
+    maintenant = (maintenant or datetime.now()).replace(microsecond=0)
     debut = datetime.combine(mise_en_service, datetime.min.time())
     heures = max(0.0, (maintenant - debut).total_seconds() / 3600.0)
     return puissance_max_w * heures

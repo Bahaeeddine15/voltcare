@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voltcare.local/contracts/mqtt/boot.schema.json",
+  "title": "boot — démarrage de la borne",
+  "description": "Topic voltcare/bornes/{code}/boot, QoS 1, retain non (contrat §5.1).",
+  "type": "object",
+  "required": [
+    "version",
+    "message_id",
+    "code_borne",
+    "horodatage",
+    "code_station",
+    "fabricant",
+    "modele",
+    "puissance_max_kw"
+  ],
+  "properties": {
+    "version": {
+      "$ref": "commun.schema.json#/$defs/version"
+    },
+    "message_id": {
+      "$ref": "commun.schema.json#/$defs/message_id"
+    },
+    "code_borne": {
+      "$ref": "commun.schema.json#/$defs/code_borne"
+    },
+    "horodatage": {
+      "$ref": "commun.schema.json#/$defs/horodatage"
+    },
+    "code_station": {
+      "$ref": "commun.schema.json#/$defs/code_station"
+    },
+    "fabricant": {
+      "type": "string",
+      "minLength": 1
+    },
+    "modele": {
+      "type": "string",
+      "minLength": 1
+    },
+    "puissance_max_kw": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "firmware": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "additionalProperties": false
+}

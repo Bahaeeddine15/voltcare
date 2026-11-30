@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voltcare.local/contracts/mqtt/meter.schema.json",
+  "title": "meter — mesures périodiques",
+  "description": "Topic voltcare/bornes/{code}/meter, QoS 0, retain non, toutes les 30 s (contrat §5.5).",
+  "type": "object",
+  "required": [
+    "version",
+    "message_id",
+    "code_borne",
+    "horodatage",
+    "connecteur_id",
+    "transaction_id",
+    "energie_wh",
+    "puissance_w",
+    "tension_v",
+    "courant_a",
+    "temperature_c"
+  ],
+  "properties": {
+    "version": {
+      "$ref": "commun.schema.json#/$defs/version"
+    },
+    "message_id": {
+      "$ref": "commun.schema.json#/$defs/message_id"
+    },
+    "code_borne": {
+      "$ref": "commun.schema.json#/$defs/code_borne"
+    },
+    "horodatage": {
+      "$ref": "commun.schema.json#/$defs/horodatage"
+    },
+    "connecteur_id": {
+      "$ref": "commun.schema.json#/$defs/connecteur_id"
+    },
+    "transaction_id": {
+      "oneOf": [
+        {
+          "$ref": "commun.schema.json#/$defs/transaction_id"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "null si la borne est libre"
+    },
+    "energie_wh": {
+      "$ref": "commun.schema.json#/$defs/compteur_wh"
+    },
+    "puissance_w": {
+      "type": "number",
+      "minimum": 0
+    },
+    "tension_v": {
+      "type": "number",
+      "minimum": 0
+    },
+    "courant_a": {
+      "type": "number",
+      "minimum": 0
+    },
+    "temperature_c": {
+      "type": "number"
+    }
+  },
+  "additionalProperties": false
+}

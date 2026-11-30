@@ -101,3 +101,5 @@ docker compose exec mosquitto mosquitto_sub -h localhost -p 1883 `
 ```
 
 Le mot de passe réel ne doit pas être ajouté à ce document ni commité.
+
+> **Mise à jour (30/11) :** le journal `messages.csv` du publisher a été supprimé, car il faisait doublon avec l'historique de `historique.py` (VC-77). `CSV_LOG_PATH` n'existe plus.

@@ -5,3 +5,4 @@ python-dotenv
 pytest
 pytest-asyncio
 pandas
+jsonschema>=4.18

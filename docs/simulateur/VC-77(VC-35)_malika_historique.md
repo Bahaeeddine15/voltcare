@@ -147,3 +147,5 @@ L'enregistreur CSV est intégré au processus de publication MQTT.
 Les messages publiés sont conservés dans des fichiers quotidiens, avec une structure commune de 15 colonnes et une ligne par message.
 
 L'historique obtenu peut être exploité avec Pandas pour préparer les données et calculer les indicateurs nécessaires au module IA.
+
+> **Mise à jour (30/11) :** le journal `messages.csv` du publisher a été supprimé, car il faisait doublon avec l'historique de `historique.py` (VC-77). `CSV_LOG_PATH` n'existe plus.

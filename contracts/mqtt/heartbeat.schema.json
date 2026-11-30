@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voltcare.local/contracts/mqtt/heartbeat.schema.json",
+  "title": "heartbeat — signal de vie",
+  "description": "Topic voltcare/bornes/{code}/heartbeat, QoS 0, retain non, toutes les 60 s (contrat §5.6). Enveloppe seule.",
+  "type": "object",
+  "required": [
+    "version",
+    "message_id",
+    "code_borne",
+    "horodatage"
+  ],
+  "properties": {
+    "version": {
+      "$ref": "commun.schema.json#/$defs/version"
+    },
+    "message_id": {
+      "$ref": "commun.schema.json#/$defs/message_id"
+    },
+    "code_borne": {
+      "$ref": "commun.schema.json#/$defs/code_borne"
+    },
+    "horodatage": {
+      "$ref": "commun.schema.json#/$defs/horodatage"
+    }
+  },
+  "additionalProperties": false
+}
