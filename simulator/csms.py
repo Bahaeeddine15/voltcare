@@ -11,6 +11,7 @@ Les événements OCPP sont transmis au module MQTT publisher.py.
 """
 
 import asyncio
+import json
 import logging
 import threading
 import time
@@ -79,6 +80,65 @@ COMPTEUR_TRANSACTIONS = CompteurTransactions(
 )
 
 
+class RegistreTransactions:
+    """Transactions actives connues du CSMS, persistees pour survivre a un
+    redemarrage ou a une simple coupure WebSocket (VC-82, option A).
+
+    L'etat `transactions` de BorneOCPP est local a la connexion : il disparait
+    quand la borne se deconnecte. Ce registre, lui, conserve sur disque les
+    transactions ouvertes (transaction_id -> code_borne, id_tag) pour que le
+    CSMS puisse RECONNAITRE et VALIDER un StopTransaction tardif apres une
+    reconnexion, au lieu d'accepter aveuglement n'importe quel identifiant.
+
+    L'ecriture est atomique (fichier temporaire puis remplacement) et protegee
+    par un verrou, pour rester coherente avec plusieurs bornes simultanees et un
+    arret brutal du processus.
+    """
+
+    def __init__(self, fichier: Path):
+        self._fichier = fichier
+        self._verrou = threading.Lock()
+        self._actives = self._lire()
+
+    def _lire(self) -> dict:
+        try:
+            return json.loads(self._fichier.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _ecrire(self) -> None:
+        try:
+            self._fichier.parent.mkdir(parents=True, exist_ok=True)
+            temp = self._fichier.with_suffix(self._fichier.suffix + ".tmp")
+            temp.write_text(json.dumps(self._actives), encoding="utf-8")
+            temp.replace(self._fichier)
+        except OSError:
+            LOG.exception("Impossible de sauvegarder les transactions actives")
+
+    def ouvrir(self, transaction_id: int, code_borne: str, id_tag: str) -> None:
+        with self._verrou:
+            self._actives[str(transaction_id)] = {
+                "code_borne": code_borne,
+                "id_tag": id_tag,
+            }
+            self._ecrire()
+
+    def fermer(self, transaction_id: int) -> None:
+        with self._verrou:
+            if self._actives.pop(str(transaction_id), None) is not None:
+                self._ecrire()
+
+    def get(self, transaction_id: int) -> dict | None:
+        with self._verrou:
+            entree = self._actives.get(str(transaction_id))
+            return dict(entree) if entree is not None else None
+
+
+REGISTRE_TRANSACTIONS = RegistreTransactions(
+    Path(__file__).resolve().parent / "data" / "transactions_actives.json"
+)
+
+
 def utc_iso():
     """Retourne la date UTC au format attendu par OCPP."""
     return (
@@ -118,6 +178,20 @@ async def mqtt_publier(type_message, code_borne, donnees):
             )
 
     asyncio.create_task(envoyer())
+
+
+async def publier_durable(type_message, code_borne, donnees):
+    """Publie en GARANTISSANT la persistance avant de rendre la main.
+
+    `publier` écrit le message QoS 1 dans la file durable (COMMIT SQLite) avant
+    de revenir. On l'exécute dans un thread pour ne pas bloquer la boucle
+    asyncio du CSMS. Utilisé pour session/start et session/stop, dont la
+    confirmation OCPP ne doit pas précéder la persistance (VC-82, protection 2).
+
+    Lève si la persistance échoue : l'appelant doit alors ne PAS confirmer la
+    transaction côté métier.
+    """
+    await asyncio.to_thread(publier, type_message, code_borne, donnees)
 
 
 # ============================================================
@@ -281,18 +355,32 @@ class BorneOCPP(ChargePoint):
         # Identifiant unique pour cette execution du serveur.
         transaction_id = next(COMPTEUR_TRANSACTIONS)
 
-        self.transactions[transaction_id] = id_tag
+        # Durabilite AVANT de confirmer le demarrage (VC-82, protection 2) : si
+        # session/start n'est pas persiste, on ne confirme pas la transaction et
+        # on ne l'inscrit pas au registre (pas de session fantome).
+        try:
+            await publier_durable(
+                "session/start",
+                self.code_borne,
+                {
+                    "connecteur_id": connector_id,
+                    "transaction_id": transaction_id,
+                    "id_tag": id_tag,
+                    "compteur_debut_wh": meter_start
+                }
+            )
+        except Exception:
+            LOG.exception(
+                "[%s] session/start non persiste : transaction refusee",
+                self.code_borne
+            )
+            return call_result.StartTransaction(
+                transaction_id=0,
+                id_tag_info={"status": "Blocked"}
+            )
 
-        await mqtt_publier(
-            "session/start",
-            self.code_borne,
-            {
-                "connecteur_id": connector_id,
-                "transaction_id": transaction_id,
-                "id_tag": id_tag,
-                "compteur_debut_wh": meter_start
-            }
-        )
+        REGISTRE_TRANSACTIONS.ouvrir(transaction_id, self.code_borne, id_tag)
+        self.transactions[transaction_id] = id_tag
 
         LOG.info(
             "[%s] Transaction demarree : id=%s",
@@ -456,17 +544,27 @@ class BorneOCPP(ChargePoint):
         )
 
         badge = self.transactions.get(transaction_id)
+        reconciliation = False
 
+        # Transaction absente de la memoire de cette connexion : elle a pu etre
+        # ouverte avant une coupure/un redemarrage. On la reconnait via le
+        # registre persistant (option A), sans accepter un identifiant inconnu.
         if badge is None:
-            LOG.warning(
-                "[%s] Transaction inconnue : %s",
-                self.code_borne,
-                transaction_id
-            )
+            entree = REGISTRE_TRANSACTIONS.get(transaction_id)
 
-            return call_result.StopTransaction(
-                id_tag_info={"status": "Invalid"}
-            )
+            if entree is None or entree.get("code_borne") != self.code_borne:
+                LOG.warning(
+                    "[%s] Transaction inconnue : %s",
+                    self.code_borne,
+                    transaction_id
+                )
+
+                return call_result.StopTransaction(
+                    id_tag_info={"status": "Invalid"}
+                )
+
+            badge = entree.get("id_tag")
+            reconciliation = True
 
         if id_tag is not None and id_tag != badge:
             LOG.warning(
@@ -479,22 +577,37 @@ class BorneOCPP(ChargePoint):
                 id_tag_info={"status": "Invalid"}
             )
 
-        await mqtt_publier(
-            "session/stop",
-            self.code_borne,
-            {
-                "transaction_id": transaction_id,
-                "id_tag": badge,
-                "compteur_fin_wh": meter_stop,
-                "raison": reason or "Local"
-            }
-        )
+        # Durabilite AVANT de fermer la transaction (VC-82, protections 2 et 5) :
+        # si session/stop n'est pas persiste, on NE ferme PAS le registre et on
+        # refuse la cloture, pour pouvoir reessayer (jamais de perte silencieuse).
+        try:
+            await publier_durable(
+                "session/stop",
+                self.code_borne,
+                {
+                    "transaction_id": transaction_id,
+                    "id_tag": badge,
+                    "compteur_fin_wh": meter_stop,
+                    "raison": reason or "Local"
+                }
+            )
+        except Exception:
+            LOG.exception(
+                "[%s] session/stop non persiste : cloture refusee (id=%s)",
+                self.code_borne,
+                transaction_id
+            )
+            return call_result.StopTransaction(
+                id_tag_info={"status": "Invalid"}
+            )
 
-        del self.transactions[transaction_id]
+        self.transactions.pop(transaction_id, None)
+        REGISTRE_TRANSACTIONS.fermer(transaction_id)
 
         LOG.info(
-            "[%s] Transaction terminee : id=%s",
+            "[%s] Transaction terminee%s : id=%s",
             self.code_borne,
+            " (reconciliation apres reconnexion)" if reconciliation else "",
             transaction_id
         )
 

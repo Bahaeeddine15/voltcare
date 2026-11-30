@@ -12,9 +12,23 @@ Exemples, depuis le dossier simulator :
 import argparse
 import asyncio
 import logging
+import os
+import signal
+import threading
+from pathlib import Path
 
 from borne import Borne, lancer_borne
 from config import BORNES, validate_configuration
+from sessions_actives import SessionsActives
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+LOG = logging.getLogger("voltcare")
+
+# Délai maximal global de l'arrêt propre (VC-82 phase 3) : évite de rester
+# bloqué indéfiniment si le CSMS ne répond plus.
+ARRET_TIMEOUT_S = float(os.getenv("ARRET_TIMEOUT_S", "8"))
+
 
 def choisir_bornes(nombre: int | None, codes: list[str] | None):
     if codes:
@@ -24,10 +38,68 @@ def choisir_bornes(nombre: int | None, codes: list[str] | None):
         return [b for b in BORNES if b.code in codes]
     return BORNES[:nombre] if nombre else list(BORNES)
 
-async def console_commandes(bornes: dict[str, Borne]) -> None:
-    """Console interactive de gestion des pannes (VC-76)."""
+async def _executer_commande(bornes: dict[str, Borne], elements: list[str],
+                             arret: asyncio.Event) -> None:
+    """Exécute une commande de la console VC-76. `quitter` déclenche l'arrêt propre."""
     from pannes import injecter_panne
 
+    action = elements[0].lower()
+
+    if action == "quitter":
+        print("Arrêt du simulateur…")
+        arret.set()
+        return
+
+    if action == "etat":
+        print("\n--- État des 15 bornes ---")
+        for config in BORNES:
+            borne = bornes.get(config.code)
+            if borne is None:
+                print(f"{config.code} : Non connectée")
+            else:
+                print(f"{config.code} : {borne.statut} / {borne.code_erreur}")
+        print()
+        return
+
+    if action == "panne":
+        if len(elements) != 3:
+            print("Usage : panne CODE surchauffe|CODE_ERREUR")
+            return
+        code, type_panne = elements[1], elements[2]
+        borne = bornes.get(code)
+        if borne is None:
+            print(f"Borne {code} non connectée.")
+            return
+        try:
+            await injecter_panne(borne, type_panne)
+            print(f"Panne demandée sur {code} : {type_panne}")
+        except ValueError as erreur:
+            print(f"Erreur : {erreur}")
+        return
+
+    if action == "reparer":
+        if len(elements) != 2:
+            print("Usage : reparer CODE")
+            return
+        code = elements[1]
+        borne = bornes.get(code)
+        if borne is None:
+            print(f"Borne {code} non connectée.")
+            return
+        await borne.reparer()
+        print(f"Réparation demandée sur {code}.")
+        return
+
+    print("Commande inconnue. Utilise : panne, reparer, etat ou quitter.")
+
+
+async def console_commandes(bornes: dict[str, Borne], arret: asyncio.Event) -> None:
+    """Console interactive de gestion des pannes (VC-76).
+
+    La lecture clavier se fait dans un thread *daemon* (pour ne jamais bloquer la
+    sortie du processus) et est mise en concurrence avec `arret` : un Ctrl+C
+    (signal) comme la commande `quitter` terminent la console proprement.
+    """
     print("\n=== Console VoltCare — VC-76 ===")
     print("Commandes disponibles :")
     print("  panne CODE surchauffe")
@@ -36,96 +108,72 @@ async def console_commandes(bornes: dict[str, Borne]) -> None:
     print("  etat")
     print("  quitter\n")
 
-    while True:
-        commande = (await asyncio.to_thread(input, "VoltCare> ")).strip()
-        elements = commande.split()
+    lignes: asyncio.Queue[str] = asyncio.Queue()
+    boucle = asyncio.get_running_loop()
 
-        if not elements:
-            continue
-
-        action = elements[0].lower()
-
-        if action == "quitter":
-            print("Arrêt de la console.")
-            return
-
-        if action == "etat":
-            print("\n--- État des 15 bornes ---")
-
-            for config in BORNES:
-                borne = bornes.get(config.code)
-
-                if borne is None:
-                    print(f"{config.code} : Non connectée")
-                else:
-                    print(
-                        f"{config.code} : "
-                        f"{borne.statut} / {borne.code_erreur}"
-                    )
-
-            print()
-            continue
-
-        if action == "panne":
-            if len(elements) != 3:
-                print("Usage : panne CODE surchauffe|CODE_ERREUR")
-                continue
-
-            code, type_panne = elements[1], elements[2]
-            borne = bornes.get(code)
-
-            if borne is None:
-                print(f"Borne {code} non connectée.")
-                continue
-
+    def lecteur() -> None:
+        while not arret.is_set():
             try:
-                await injecter_panne(borne, type_panne)
-                print(f"Panne demandée sur {code} : {type_panne}")
-            except ValueError as erreur:
-                print(f"Erreur : {erreur}")
+                ligne = input("VoltCare> ")
+            except (EOFError, OSError):
+                boucle.call_soon_threadsafe(arret.set)
+                return
+            boucle.call_soon_threadsafe(lignes.put_nowait, ligne)
 
-            continue
+    threading.Thread(target=lecteur, name="console-input", daemon=True).start()
 
-        if action == "reparer":
-            if len(elements) != 2:
-                print("Usage : reparer CODE")
-                continue
-
-            code = elements[1]
-            borne = bornes.get(code)
-
-            if borne is None:
-                print(f"Borne {code} non connectée.")
-                continue
-
-            await borne.reparer()
-            print(f"Réparation demandée sur {code}.")
-            continue
-
-        print("Commande inconnue. Utilise : panne, reparer, etat ou quitter.")
+    tache_arret = asyncio.create_task(arret.wait())
+    try:
+        while not arret.is_set():
+            tache_ligne = asyncio.create_task(lignes.get())
+            await asyncio.wait({tache_ligne, tache_arret}, return_when=asyncio.FIRST_COMPLETED)
+            if arret.is_set():
+                tache_ligne.cancel()
+                return
+            elements = tache_ligne.result().split()
+            if elements:
+                await _executer_commande(bornes, elements, arret)
+    finally:
+        tache_arret.cancel()
 
 
 async def lancer(configs, bornes: dict[str, Borne], seed: int | None = None) -> None:
+    arret = asyncio.Event()
+
+    boucle = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            boucle.add_signal_handler(sig, arret.set)
+        except (NotImplementedError, RuntimeError):
+            pass  # plateformes sans add_signal_handler : repli sur KeyboardInterrupt
+
+    sessions = SessionsActives(DATA_DIR)   # reprise des sessions après arrêt complet
+
     taches = [
         asyncio.create_task(
             lancer_borne(
-                config,
-                bornes,
+                config, bornes,
                 seed=None if seed is None else seed + i,
+                arret=arret,
+                sessions=sessions,
             )
         )
         for i, config in enumerate(configs)
     ]
-
-    tache_console = asyncio.create_task(console_commandes(bornes))
+    tache_console = asyncio.create_task(console_commandes(bornes, arret))
 
     try:
-        await tache_console
+        await arret.wait()  # Ctrl+C (signal) ou commande « quitter »
     finally:
-        for tache in taches:
+        arret.set()
+        LOG.info("Arrêt propre : clôture des sessions actives et passage Unavailable…")
+        # Les bornes exécutent leur extinction dans demarrer ; l'attente est bornée.
+        _, pendantes = await asyncio.wait(taches, timeout=ARRET_TIMEOUT_S)
+        for tache in pendantes:
+            LOG.warning("Arrêt : une borne n'a pas terminé dans les %ss, annulation", ARRET_TIMEOUT_S)
             tache.cancel()
-
-        await asyncio.gather(*taches, return_exceptions=True)
+        tache_console.cancel()
+        await asyncio.gather(*taches, tache_console, return_exceptions=True)
 
 
 def main() -> None:

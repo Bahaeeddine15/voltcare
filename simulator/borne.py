@@ -20,6 +20,7 @@ import random
 from datetime import datetime, timezone
 
 import websockets
+from websockets.exceptions import WebSocketException
 from ocpp.v16 import ChargePoint, call
 from ocpp.v16.enums import (
     ChargePointErrorCode,
@@ -31,6 +32,7 @@ from ocpp.v16.enums import (
 
 from config import OCPP_PORT, BorneConfig
 from mesures import ModeleMesures
+from sessions_actives import SESSIONS_NULLES
 
 
 LOG = logging.getLogger("voltcare.borne")
@@ -65,6 +67,16 @@ FIN_S = _env_float("FIN_S", 5)                      # câble encore branché apr
 BADGES_CLIENTS = ("CLI-0001", "CLI-0002", "CLI-0003")
 PROBA_BADGE_INCONNU = _env_float("PROBA_BADGE_INCONNU", 0.1)
 
+# Reconnexion automatique au CSMS (VC-82) : attente progressive + jitter, pour
+# qu'une coupure ou un redémarrage du serveur central ne tue pas la borne et que
+# les 15 bornes ne se reconnectent pas toutes au même instant.
+RECONNEXION_DELAI_INITIAL_S = _env_float("RECONNEXION_DELAI_INITIAL_S", 1.0)
+RECONNEXION_DELAI_MAX_S = _env_float("RECONNEXION_DELAI_MAX_S", 30.0)
+
+# Arrêt propre (VC-82 phase 3) : délai maximal de la séquence d'extinction d'une
+# borne, pour ne jamais rester bloqué si le CSMS ne répond plus.
+ARRET_BORNE_TIMEOUT_S = _env_float("ARRET_BORNE_TIMEOUT_S", 5.0)
+
 
 def maintenant_iso() -> str:
     return (
@@ -83,17 +95,28 @@ class Borne(ChargePoint):
 
     CONNECTEUR = 1
 
-    def __init__(self, config: BorneConfig, connexion, *, seed: int | None = None):
+    def __init__(self, config: BorneConfig, connexion, *, seed: int | None = None,
+                 sessions=None):
         super().__init__(config.code, connexion)
         self.config = config
         self.code = config.code
         self.mesures = ModeleMesures(config, seed=seed)
         self._rng = random.Random(seed)
 
+        # Persistance locale des sessions actives (VC-82 reprise après arrêt).
+        # Par défaut aucune persistance : comportement inchangé pour les appels
+        # directs et les tests existants ; main.py injecte un vrai stockage.
+        self._sessions = sessions or SESSIONS_NULLES
+
         self.statut: str = ChargePointStatus.unavailable
         self.code_erreur: str = ChargePointErrorCode.no_error
         self.transaction_id: int | None = None
         self.id_tag: str | None = None
+        self._compteur_debut_wh: int | None = None
+        # Fixé lors d'une restauration après redémarrage complet : index à
+        # utiliser comme meter_stop pour clôturer l'ancienne session, afin de ne
+        # PAS compter l'énergie « produite » par le temps écoulé pendant l'arrêt.
+        self._compteur_reconciliation_wh: int | None = None
 
         self._en_panne = asyncio.Event()     # posé pendant une panne
         self._reparee = asyncio.Event()      # posé quand la borne fonctionne
@@ -102,6 +125,15 @@ class Borne(ChargePoint):
         self._verrou = asyncio.Lock()        # un seul message OCPP « métier » à la fois
         self._heartbeat_s = INTERVALLE_HEARTBEAT_S
         self._surchauffe_en_cours = False
+
+        # Arrêt propre (VC-82 phase 3). Partagé par lancer_borne/main quand on
+        # demande l'extinction ; par défaut un Event jamais posé (comportement
+        # inchangé pour les appels directs et les tests existants).
+        self._arret = asyncio.Event()
+
+        # VC-82 : posé si une reconnexion survient alors qu'une transaction est
+        # active. Le CSMS a pu perdre ce transaction_id (voir limite documentée).
+        self.session_interrompue_par_reconnexion = False
 
     # --------------------------------------------------------
     # Envoi des messages OCPP
@@ -160,6 +192,18 @@ class Borne(ChargePoint):
             )
         )
 
+        # Met à jour le dernier index connu de la session active (VC-82 reprise) :
+        # un redémarrage clôturera la session avec cette valeur réelle, et non
+        # l'index « gonflé » par le temps écoulé pendant l'arrêt.
+        if self.transaction_id is not None and self.mesures.en_charge:
+            try:
+                self._sessions.enregistrer(
+                    self.code, self.transaction_id, self.id_tag,
+                    self._compteur_debut_wh, mesure.energie_wh,
+                )
+            except Exception:
+                LOG.warning("[%s] Mise à jour de la session persistée échouée", self.code)
+
     # --------------------------------------------------------
     # Sessions de recharge
     # --------------------------------------------------------
@@ -178,11 +222,12 @@ class Borne(ChargePoint):
             await self.envoyer_statut(ChargePointStatus.preparing)
             await asyncio.sleep(PREPARATION_S)
 
+            compteur_debut = self.mesures.index_energie_wh
             reponse = await self.call(
                 call.StartTransaction(
                     connector_id=self.CONNECTEUR,
                     id_tag=id_tag,
-                    meter_start=self.mesures.index_energie_wh,
+                    meter_start=compteur_debut,
                     timestamp=maintenant_iso(),
                 )
             )
@@ -194,6 +239,23 @@ class Borne(ChargePoint):
             # On garde exactement le transaction_id renvoyé par le serveur central.
             self.transaction_id = reponse.transaction_id
             self.id_tag = id_tag
+
+            # Persistance locale AVANT de considérer la recharge opérationnelle
+            # (VC-82 reprise) : permet de clôturer la session après un arrêt
+            # complet du simulateur. Si elle échoue, on clôture immédiatement la
+            # session qu'on vient d'ouvrir pour ne pas laisser d'état non
+            # récupérable (la défaillance n'est pas ignorée).
+            try:
+                self._sessions.enregistrer(
+                    self.code, self.transaction_id, id_tag, compteur_debut, compteur_debut
+                )
+            except Exception:
+                LOG.exception("[%s] Persistance de session impossible : clôture immédiate",
+                              self.code)
+                await self._arreter_session_sans_verrou(Reason.other)
+                return None
+
+            self._compteur_debut_wh = compteur_debut
             self.mesures.demarrer_session()
             await self.envoyer_statut(ChargePointStatus.charging)
             LOG.info("[%s] Session %s démarrée (badge %s)", self.code, self.transaction_id, id_tag)
@@ -204,11 +266,20 @@ class Borne(ChargePoint):
         async with self._verrou:
             await self._arreter_session_sans_verrou(raison)
 
-    async def _arreter_session_sans_verrou(self, raison: str) -> None:
+    async def _arreter_session_sans_verrou(self, raison: str) -> bool:
+        """Envoie StopTransaction et ne clôt l'état local QUE si le CSMS confirme.
+
+        Renvoie True si la session est clôturée (CSMS `Accepted`), False si le
+        CSMS refuse : dans ce cas `transaction_id`/`id_tag` sont CONSERVÉS pour
+        pouvoir retenter l'arrêt (à la réparation ou à la prochaine reconnexion),
+        et aucune nouvelle session ne peut démarrer entre-temps (garde de
+        `demarrer_session`). Une erreur de communication (`self.call` qui lève)
+        se propage sans effacer l'état non plus.
+        """
         if self.transaction_id is None:
-            return
+            return True  # déjà clôturée : anti double-arrêt
         self.mesures.arreter_session()
-        await self.call(
+        reponse = await self.call(
             call.StopTransaction(
                 meter_stop=self.mesures.index_energie_wh,
                 timestamp=maintenant_iso(),
@@ -217,15 +288,25 @@ class Borne(ChargePoint):
                 reason=raison,
             )
         )
+        if reponse.id_tag_info.get("status") != "Accepted":
+            LOG.warning(
+                "[%s] StopTransaction refusé : session %s conservée pour réessai (%s)",
+                self.code, self.transaction_id, reponse.id_tag_info,
+            )
+            return False
+
         LOG.info("[%s] Session %s terminée (%s)", self.code, self.transaction_id, raison)
         self.transaction_id = None
         self.id_tag = None
+        self._compteur_debut_wh = None
         self._session_annulee.set()
+        self._sessions.supprimer(self.code)   # clôture confirmée : plus rien à reprendre
 
         if not self._en_panne.is_set():
             await self.envoyer_statut(ChargePointStatus.finishing)
             await asyncio.sleep(FIN_S)
             await self.envoyer_statut(ChargePointStatus.available)
+        return True
 
     # --------------------------------------------------------
     # Pannes (utilisé par VC-76)
@@ -304,20 +385,191 @@ class Borne(ChargePoint):
                     self._rng.choice([Reason.local, Reason.ev_disconnected])
                 )
 
-    async def demarrer(self) -> None:
-        """Démarre la borne : écoute OCPP, boot, statut, puis les 3 boucles."""
-        ecoute = asyncio.create_task(self.start())
+    async def _reconcilier_session_interrompue(self) -> None:
+        """Clôt par StopTransaction(Other) une session restée active après une
+        reconnexion (VC-82, option C).
+
+        Le CSMS reconnaît cette transaction via son registre persistant. On
+        n'efface le transaction_id local qu'après confirmation `Accepted` : en
+        cas d'échec ou de refus, l'état est conservé (pas de nouvelle session
+        possible) pour un réessai à la prochaine reconnexion.
+        """
+        async with self._verrou:
+            if self.transaction_id is None:
+                self.session_interrompue_par_reconnexion = False
+                return
+
+            if self._compteur_reconciliation_wh is not None:
+                # Restauration après redémarrage complet : on utilise le dernier
+                # index persisté (pas l'index courant « gonflé » par l'arrêt).
+                meter_stop = self._compteur_reconciliation_wh
+            else:
+                # Reconnexion dans le même process : index courant fiable.
+                self.mesures.arreter_session()
+                meter_stop = self.mesures.index_energie_wh
+
+            try:
+                reponse = await self.call(
+                    call.StopTransaction(
+                        meter_stop=meter_stop,
+                        timestamp=maintenant_iso(),
+                        transaction_id=self.transaction_id,
+                        id_tag=self.id_tag,
+                        reason=Reason.other,
+                    )
+                )
+            except Exception as erreur:
+                LOG.warning("[%s] Réconciliation : StopTransaction échoué (%s), "
+                            "réessai à la prochaine reconnexion", self.code, erreur)
+                return
+
+            if reponse.id_tag_info.get("status") != "Accepted":
+                LOG.warning("[%s] Réconciliation refusée par le CSMS : %s",
+                            self.code, reponse.id_tag_info)
+                return
+
+            LOG.info("[%s] Session interrompue %s clôturée (Other)",
+                     self.code, self.transaction_id)
+            self.transaction_id = None
+            self.id_tag = None
+            self._compteur_debut_wh = None
+            self._compteur_reconciliation_wh = None
+            self.session_interrompue_par_reconnexion = False
+            self._sessions.supprimer(self.code)   # clôture confirmée
+
+            # Retour à un statut cohérent, sauf si une panne est active (VC-76).
+            if not self._en_panne.is_set():
+                await self.envoyer_statut(ChargePointStatus.available)
+
+    def restaurer_session(self, enreg: dict) -> None:
+        """Restaure une transaction active persistée par une instance précédente
+        (redémarrage complet du simulateur). La clôture se fera via
+        `_reconcilier_session_interrompue()` au démarrage, avant les boucles.
+        """
+        self.transaction_id = enreg["transaction_id"]
+        self.id_tag = enreg.get("id_tag")
+        self._compteur_debut_wh = enreg.get("compteur_debut_wh")
+        self._compteur_reconciliation_wh = enreg.get("compteur_wh")
+        self.session_interrompue_par_reconnexion = True
+
+    async def _arreter_pour_extinction(self) -> None:
+        """Séquence d'arrêt propre d'UNE borne (VC-82 phase 3).
+
+        Exécutée pendant que la connexion est encore ouverte :
+          - si une transaction est active, StopTransaction(Other) et on n'efface
+            l'état QUE sur confirmation `Accepted` (sinon on conserve pour trace) ;
+          - puis StatusNotification(Unavailable/NoError), SAUF si la borne est en
+            panne (on préserve alors le statut Faulted, VC-76).
+
+        Aucun échec (CSMS indisponible) n'est présenté comme une confirmation :
+        tout est journalisé et l'état récupérable est conservé.
+        """
+        async with self._verrou:
+            if self.transaction_id is not None:
+                self.mesures.arreter_session()
+                try:
+                    reponse = await self.call(
+                        call.StopTransaction(
+                            meter_stop=self.mesures.index_energie_wh,
+                            timestamp=maintenant_iso(),
+                            transaction_id=self.transaction_id,
+                            id_tag=self.id_tag,
+                            reason=Reason.other,
+                        )
+                    )
+                except Exception as erreur:
+                    LOG.warning("[%s] Arrêt : StopTransaction impossible (%s) ; "
+                                "session %s conservée", self.code, erreur, self.transaction_id)
+                    return
+                if reponse.id_tag_info.get("status") != "Accepted":
+                    LOG.warning("[%s] Arrêt : StopTransaction non confirmé ; "
+                                "session %s conservée : %s",
+                                self.code, self.transaction_id, reponse.id_tag_info)
+                    return
+                LOG.info("[%s] Arrêt : session %s clôturée (Other)",
+                         self.code, self.transaction_id)
+                self.transaction_id = None
+                self.id_tag = None
+                self._compteur_debut_wh = None
+                self._sessions.supprimer(self.code)   # clôture confirmée
+
+            if self._en_panne.is_set():
+                LOG.info("[%s] Arrêt : borne en panne, statut Faulted conservé", self.code)
+                return
+
+            await self.envoyer_statut(ChargePointStatus.unavailable)
+
+    def rebind(self, connexion) -> None:
+        """Associe une nouvelle connexion WebSocket après une reconnexion (VC-82).
+
+        La même instance est réutilisée : le compteur d'énergie (VC-75), l'état
+        de panne (VC-76) et le transaction_id en cours sont conservés. On repart
+        en revanche avec une file de réponses et un verrou neufs pour ne pas
+        hériter d'un état lié à la connexion morte.
+        """
+        self._connection = connexion
+        self._response_queue = asyncio.Queue()
+        self._call_lock = asyncio.Lock()
+        if self.transaction_id is not None:
+            self.session_interrompue_par_reconnexion = True
+
+    async def demarrer(self, *, reprise: bool = False) -> None:
+        """Démarre la borne : écoute OCPP, boot, statut, puis les 3 boucles.
+
+        `reprise=True` (reconnexion VC-82) : après le BootNotification, on
+        ré-annonce le statut RÉEL de la borne (Charging, Faulted…) au lieu de
+        supposer Available, afin de refléter son état d'avant la coupure.
+
+        Toutes les tâches (écoute OCPP + 3 boucles) sont annulées et attendues à
+        la sortie : aucune boucle heartbeat/mesures ne survit à une déconnexion,
+        donc aucune duplication après plusieurs reconnexions.
+        """
+        taches: list[asyncio.Task] = [asyncio.create_task(self.start())]
         try:
             await self.envoyer_boot()
-            await self.envoyer_statut(ChargePointStatus.available)
-            await asyncio.gather(
-                ecoute,
-                self._boucle_heartbeat(),
-                self._boucle_mesures(),
-                self._boucle_sessions(),
-            )
+            if self.session_interrompue_par_reconnexion:
+                # Session à clôturer AVANT de démarrer la boucle de sessions :
+                #  - reprise=True  : reconnexion même process (statut mémoire fiable) ;
+                #  - reprise=False : restauration après redémarrage complet.
+                if reprise:
+                    await self.envoyer_statut(self.statut, self.code_erreur)
+                await self._reconcilier_session_interrompue()
+            elif reprise:
+                await self.envoyer_statut(self.statut, self.code_erreur)
+            else:
+                await self.envoyer_statut(ChargePointStatus.available)
+            boucles = [
+                asyncio.create_task(self._boucle_heartbeat()),
+                asyncio.create_task(self._boucle_mesures()),
+                asyncio.create_task(self._boucle_sessions()),
+            ]
+            arret_task = asyncio.create_task(self._arret.wait())
+            taches += boucles + [arret_task]
+            fini, _ = await asyncio.wait(taches, return_when=asyncio.FIRST_COMPLETED)
+
+            if self._arret.is_set():
+                # Arrêt propre demandé : stopper les boucles métier (plus de
+                # nouvelle session), garder l'écoute OCPP vivante, puis éteindre.
+                for tache in boucles:
+                    tache.cancel()
+                await asyncio.gather(*boucles, return_exceptions=True)
+                try:
+                    await asyncio.wait_for(
+                        self._arreter_pour_extinction(), timeout=ARRET_BORNE_TIMEOUT_S
+                    )
+                except asyncio.TimeoutError:
+                    LOG.warning("[%s] Arrêt : délai dépassé, fermeture forcée", self.code)
         finally:
-            ecoute.cancel()
+            for tache in taches:
+                tache.cancel()
+            await asyncio.gather(*taches, return_exceptions=True)
+
+        # Hors arrêt propre : une tâche terminée avant les autres = déconnexion.
+        # On propage son erreur éventuelle pour que lancer_borne reconnecte.
+        if not self._arret.is_set():
+            for tache in fini:
+                if not tache.cancelled() and tache.exception() is not None:
+                    raise tache.exception()
 
 
 # ============================================================
@@ -325,15 +577,68 @@ class Borne(ChargePoint):
 # ============================================================
 
 async def lancer_borne(config: BorneConfig, bornes: dict[str, "Borne"],
-                       *, seed: int | None = None) -> None:
-    """Connecte une borne au CSMS et la fait tourner jusqu'à l'arrêt.
+                       *, seed: int | None = None,
+                       arret: asyncio.Event | None = None,
+                       sessions=None) -> None:
+    """Connecte une borne au CSMS et la maintient connectée (VC-82).
 
-    La borne est ajoutée au dictionnaire `bornes` (utilisé par la console de
-    commandes de VC-76 : panne / reparer / etat).
+    En cas d'échec de la connexion initiale ou de coupure/redémarrage du CSMS,
+    la borne se reconnecte automatiquement avec une attente progressive et du
+    jitter. La même instance `Borne` est réutilisée d'une connexion à l'autre :
+    le compteur d'énergie (VC-75), l'état de panne (VC-76) et le transaction_id
+    en cours sont préservés, et l'entrée du dictionnaire `bornes` (console
+    VC-76) pointe toujours vers cette instance.
+
+    `arret` (VC-82 phase 3) : quand il est posé, la borne exécute sa séquence
+    d'arrêt propre dans `demarrer`, puis la boucle ne reconnecte plus.
     """
     url = f"ws://{CSMS_HOTE}:{OCPP_PORT}/{config.code}"
-    async with websockets.connect(url, subprotocols=["ocpp1.6"]) as connexion:
-        borne = Borne(config, connexion, seed=seed)
-        bornes[config.code] = borne
-        LOG.info("[%s] Connectée à %s", config.code, url)
-        await borne.demarrer()
+    borne: Borne | None = None
+    delai = RECONNEXION_DELAI_INITIAL_S
+
+    while not (arret is not None and arret.is_set()):
+        try:
+            async with websockets.connect(url, subprotocols=["ocpp1.6"]) as connexion:
+                if borne is None:
+                    borne = Borne(config, connexion, seed=seed, sessions=sessions)
+                    reprise = False
+                    # Reprise après redémarrage complet : restaurer une éventuelle
+                    # transaction persistée pour la clôturer (pas de fantôme).
+                    if sessions is not None:
+                        enreg = sessions.lire(config.code)
+                        if enreg is not None:
+                            borne.restaurer_session(enreg)
+                            LOG.info("[%s] Session active %s restaurée depuis le disque",
+                                     config.code, enreg.get("transaction_id"))
+                else:
+                    borne.rebind(connexion)
+                    reprise = True
+                if arret is not None:
+                    borne._arret = arret        # partage l'événement d'arrêt global
+                bornes[config.code] = borne
+                delai = RECONNEXION_DELAI_INITIAL_S     # connexion réussie : on repart du minimum
+                LOG.info("[%s] Connectée à %s%s", config.code, url,
+                         " (reconnexion)" if reprise else "")
+                await borne.demarrer(reprise=reprise)
+            # demarrer revenu sans exception : arrêt propre, ou fermeture serveur.
+            if arret is not None and arret.is_set():
+                LOG.info("[%s] Arrêt propre terminé, plus de reconnexion", config.code)
+                return
+            LOG.warning("[%s] Connexion fermée par le CSMS, reconnexion…", config.code)
+        except (OSError, WebSocketException) as erreur:
+            if arret is not None and arret.is_set():
+                return
+            LOG.warning("[%s] Connexion indisponible (%s), nouvelle tentative…",
+                        config.code, erreur)
+
+        # Attente progressive bornée, avec jitter complet pour décorréler les
+        # bornes. Interruptible par l'arrêt pour réagir vite si on est en backoff.
+        attente = random.uniform(0, delai)
+        if arret is None:
+            await asyncio.sleep(attente)
+        else:
+            try:
+                await asyncio.wait_for(arret.wait(), timeout=attente)
+            except asyncio.TimeoutError:
+                pass
+        delai = min(delai * 2, RECONNEXION_DELAI_MAX_S)
