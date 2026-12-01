@@ -218,3 +218,22 @@ def publier(type: str, code_borne: str, donnees: Mapping[str, Any]) -> dict[str,
     enregistrer(topic, message)
 
     return message
+
+
+def arreter() -> None:
+    """Ferme proprement le client MQTT et la file durable QoS 1."""
+    global _client, _file
+
+    # 1. Déconnecter le client MQTT
+    if _client is not None:
+        _client.disconnect()
+        _client.loop_stop()
+        _client = None
+
+    # 2. Arrêter le worker de la file durable
+    if _file is not None:
+        _file.fermer()
+        _file = None
+
+    # 3. Réinitialiser l'état de connexion
+    _connected.clear()
