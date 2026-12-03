@@ -28,7 +28,7 @@ from ocpp.v16 import ChargePoint, call_result
 from ocpp.v16.enums import Action
 
 from config import BORNES, OCPP_PORT
-from publisher import publier
+from publisher import publier, arreter
 
 
 # ============================================================
@@ -684,6 +684,9 @@ async def connexion_borne(ws):
 # DEMARRAGE DU SERVEUR
 # ============================================================
 
+
+
+
 async def main():
 
     logging.basicConfig(
@@ -691,19 +694,59 @@ async def main():
         format="%(asctime)s %(levelname)s %(message)s"
     )
 
-    async with serve(
-        connexion_borne,
-        "127.0.0.1",
-        OCPP_PORT,
-        subprotocols=["ocpp1.6"]
-    ):
+    arret = asyncio.Event()
 
-        LOG.info(
-            "CSMS VoltCare pret sur ws://localhost:%d/{code_borne}",
-            OCPP_PORT
-        )
+    async def recevoir_commande(reader, writer):
+        try:
+            commande = await asyncio.wait_for(
+                reader.readline(),
+                timeout=5
+            )
 
-        await asyncio.Future()
+            if commande.strip() == b"STOP":
+                LOG.info("Commande d'arret recue.")
+                arret.set()
+
+        except asyncio.TimeoutError:
+            LOG.warning("Commande d'arret expiree.")
+
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    try:
+        async with serve(
+            connexion_borne,
+            "127.0.0.1",
+            OCPP_PORT,
+            subprotocols=["ocpp1.6"]
+        ):
+            controle = await asyncio.start_server(
+                recevoir_commande,
+                "127.0.0.1",
+                OCPP_PORT + 1
+            )
+
+            try:
+                LOG.info(
+                    "CSMS VoltCare pret sur ws://localhost:%d/{code_borne}",
+                    OCPP_PORT
+                )
+                LOG.info(
+                    "Commande d'arret disponible sur le port %d",
+                    OCPP_PORT + 1
+                )
+
+                await arret.wait()
+
+            finally:
+                controle.close()
+                await controle.wait_closed()
+
+    finally:
+        LOG.info("Fermeture du publisher MQTT...")
+        await asyncio.to_thread(arreter)
+        LOG.info("Publisher MQTT arrete proprement.")
 
 
 if __name__ == "__main__":
