@@ -51,3 +51,24 @@ def test_meter_et_heartbeat_valides_ne_sont_pas_envoyes_directement(
         json.dumps(heartbeat),
     ) is None
     assert passerelle.file_evenements.empty()
+
+
+def test_message_invalide_est_republie_sur_voltcare_erreurs():
+    republies = []
+    passerelle = GatewayProcessor(
+        sur_message_invalide=lambda topic, payload: republies.append((topic, payload))
+    )
+
+    payload = b'{"message_id":'
+    passerelle.traiter("voltcare/bornes/MRK-001/status", payload)
+
+    assert republies == [("voltcare/bornes/MRK-001/status", payload)]
+
+
+def test_message_valide_non_republie(exemples_contrat):
+    republies = []
+    passerelle = GatewayProcessor(sur_message_invalide=lambda *a: republies.append(a))
+    passerelle.traiter(
+        "voltcare/bornes/MRK-001/status", json.dumps(exemples_contrat["status"])
+    )
+    assert republies == []
