@@ -51,6 +51,23 @@ Chaque membre doit utiliser ses propres identifiants pour son environnement loca
 
 Si le fichier `passwd` existe déjà, ne pas relancer cette commande avec `-c` : cela remplacerait le fichier existant.
 
+Pour ajouter le compte dédié à la passerelle après avoir créé `passwd`, exécuter
+depuis la racine du projet :
+
+```powershell
+docker run --rm -it -v "${PWD}/mosquitto:/mosquitto/config" eclipse-mosquitto:2 mosquitto_passwd /mosquitto/config/passwd passerelle
+```
+
+Saisir et confirmer son mot de passe, puis utiliser ce compte dans
+`gateway/.env`. Cette commande ajoute l'utilisateur au fichier existant sans
+remplacer les comptes déjà configurés.
+
+Si Mosquitto est déjà démarré, recharger le nouveau compte avec :
+
+```powershell
+docker compose restart mosquitto
+```
+
 ### Permissions du fichier
 
 Mosquitto doit pouvoir lire le fichier `passwd`.
