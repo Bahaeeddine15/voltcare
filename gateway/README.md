@@ -1,38 +1,142 @@
 # Passerelle MQTT -> Salesforce
 
 La passerelle écoute Mosquitto, valide chaque message selon
-`contracts/valider.py`, ignore les messages invalides et les doublons, puis
-place les événements `Borne_Event__e` dans une file en mémoire. Elle affiche
-chaque événement prêt à envoyer. L'envoi à Salesforce est traité par une tâche
-distincte.
+`contracts/valider.py`, ignore les messages invalides et les doublons, convertit
+les messages en événements `Borne_Event__e` puis les envoie à Salesforce par lots
+toutes les 2 secondes.
 
-Cette première version convertit `boot`, `status`, `session/start` et
-`session/stop`. Les messages `meter` et `heartbeat` sont validés, mais ne sont
-pas transmis comme événements directs.
+Références : `docs/contrat-mqtt.md` §7, `docs/contrat-platform-event.md` §5.
+
+| Fichier | Rôle |
+|---|---|
+| `main.py` | Abonnement MQTT, validation, anti-doublon, file d'envoi (VC-83) |
+| `conversion.py` | Message MQTT → `Borne_Event__e` (contrat Platform Event §3) |
+| `salesforce.py` | Jeton OAuth Client Credentials, envoi par lots, nouveaux essais, fichiers d'échec (VC-84) |
+| `config.py` | Lecture de la configuration Salesforce dans `gateway/.env` |
+| `renvoyer_echecs.py` | Renvoie à la main un fichier de `gateway/echecs/` |
+
+## Ce que fait la passerelle
+
+- `boot`, `status`, `session/start` et `session/stop` deviennent des événements
+  `BOOT`, `STATUT`, `SESSION_DEBUT` et `SESSION_FIN`. `meter` et `heartbeat` sont
+  validés mais pas transmis tels quels (agrégation horaire et détection des
+  bornes injoignables : VC-87, VC-88).
+- **Message invalide** : journalisé, ignoré et republié tel quel sur
+  `voltcare/erreurs` (contrat MQTT §7 règle 1).
+- **Doublon** (`message_id` déjà vu) : ignoré.
+- **Session MQTT persistante** (`client_id` fixe `voltcare-passerelle`) :
+  Mosquitto garde les messages QoS 1 (boot, statut, sessions) reçus pendant un
+  arrêt de la passerelle et les livre à sa reconnexion. Ne lancer qu'une seule
+  passerelle à la fois avec ce `client_id`.
+- **Envoi à Salesforce** toutes les 2 s, par lots de 200 au plus (API
+  *sObject Collections*, `allOrNone: false`) :
+  - jeton expiré (401) → nouveau jeton puis nouvel envoi ;
+  - erreur réseau ou 5xx → 3 nouveaux essais après 2 s, 4 s puis 8 s ;
+  - toujours en échec → lot écrit dans `gateway/echecs/AAAA-MM-JJ.jsonl` ;
+  - événement refusé par Salesforce (`success: false`) → journalisé, pas de
+    nouvel essai (l'erreur vient des données).
+- `Ctrl+C` arrête la passerelle **après** avoir envoyé ce qui reste dans la file.
+
+## Mise en place Salesforce (une fois par org, par l'intégrateur)
+
+Depuis `salesforce/`, avec l'alias de l'org (ici `voltcare-demo`) :
+
+**1. Déployer le Permission Set et le Platform Event**
+
+```powershell
+sf project deploy start --source-dir force-app/main/default/permissionsets/VoltCare_Passerelle.permissionset-meta.xml force-app/main/default/objects/Borne_Event__e --target-org voltcare-demo
+```
+
+**2. Créer l'utilisateur « Passerelle VoltCare »** (licence Salesforce
+Integration, accès API uniquement, Permission Set `VoltCare_Passerelle`) :
+
+```powershell
+sf apex run --file scripts/apex/creer-utilisateur-passerelle.apex --target-org voltcare-demo
+```
+
+Noter le nom d'utilisateur affiché à la fin (`passerelle.voltcare.<id org>@example.com`).
+
+**3. Créer l'External Client App** (Setup → *External Client App Manager* →
+*New External Client App*) :
+
+| Écran | Réglage |
+|---|---|
+| Basic Information | Nom : `VoltCare Passerelle` ; e-mail de contact : le vôtre ; Distribution State : **Local** |
+| API (Enable OAuth Settings) | Cocher *Enable OAuth* ; Callback URL : `https://localhost` (non utilisée) ; OAuth Scope : **Manage user data via APIs (api)** uniquement |
+| Flow Enablement | Cocher **Enable Client Credentials Flow** |
+
+Enregistrer, puis onglet **Policies** → *Edit* → *OAuth Policies* :
+
+- cocher **Enable Client Credentials Flow** ;
+- **Run As (Username)** : l'utilisateur créé à l'étape 2.
+
+Enregistrer. Onglet **Settings** → *OAuth Settings* → **Consumer Key and
+Secret** (code de vérification envoyé par e-mail) : copier la clé et le secret.
+
+> Si l'org ne propose pas encore les External Client Apps, une Connected App
+> fait la même chose (App Manager → New Connected App, mêmes réglages ; le
+> « Run As » se règle dans *Manage* → *Edit Policies* → *Client Credentials Flow*).
+> L'activation peut prendre quelques minutes.
+
+**4. Renseigner `gateway/.env`** (jamais sur GitHub) :
+
+```ini
+SF_DOMAINE=https://<votre-domaine>.develop.my.salesforce.com   # Setup → My Domain
+SF_CLIENT_ID=<Consumer Key>
+SF_CLIENT_SECRET=<Consumer Secret>
+```
+
+**5. Vérifier la connexion** (obtient un jeton, ne publie rien) :
+
+```powershell
+python gateway/main.py --verifier-salesforce
+```
+
+Réponse attendue : `Connexion Salesforce OK : https://...`. Une erreur
+`invalid_client` ou `invalid_grant` signifie une clé/un secret erronés, un
+« Run As » manquant ou une app pas encore active (attendre quelques minutes).
+
+Chaque membre de l'équipe peut utiliser la même app : l'intégrateur lui transmet
+la clé et le secret **en privé** (jamais dans le dépôt ni dans le groupe).
 
 ## Configuration et lancement
 
-Depuis la racine du dépôt, copier `gateway/.env.example` vers `gateway/.env`,
-puis remplacer `change_me` par le mot de passe choisi pour le compte Mosquitto
-`passerelle` (voir `mosquitto/README.md`). Si le broker était déjà démarré lors
-de l'ajout du compte, le redémarrer pour qu'il recharge son fichier de mots de
-passe. Installer les dépendances dans l'environnement Python utilisé pour la
-passerelle :
+Copier `gateway/.env.example` vers `gateway/.env`, puis :
+
+- remplacer `change_me` par le mot de passe du compte Mosquitto `passerelle`
+  (voir `mosquitto/README.md`) ;
+- renseigner `SF_DOMAINE`, `SF_CLIENT_ID` et `SF_CLIENT_SECRET` pour envoyer à
+  Salesforce. **Si les trois sont vides**, la passerelle tourne en *mode
+  affichage seul* : elle affiche les événements en JSON sans rien envoyer.
+
+Depuis la racine du dépôt :
 
 ```powershell
-docker compose restart mosquitto
+docker compose up -d mosquitto
 python -m pip install -r gateway/requirements.txt
 python gateway/main.py
 ```
 
-Le broker doit être démarré (`docker compose up -d`) et le simulateur lancé.
-Les événements sont affichés en JSON sur la sortie standard et restent dans la
-file en mémoire en attendant la future tâche d'envoi Salesforce. `Ctrl+C` arrête
-la passerelle.
+Puis lancer le simulateur (`simulator/demarrer.ps1` ou `python simulator/main.py`).
+Avec le trigger VC-85 déployé, le statut des bornes change dans Salesforce en
+quelques secondes : par exemple `panne MRK-001 GroundFailure` dans la console du
+simulateur → borne MRK-001 « Hors service ».
+
+## Fichiers d'échec
+
+Un lot qui n'a pas pu être envoyé après 3 essais est ajouté à
+`gateway/echecs/AAAA-MM-JJ.jsonl` (une ligne par événement, avec la raison).
+Ce dossier est ignoré par Git. Pour le renvoyer une fois le problème réglé :
+
+```powershell
+python gateway/renvoyer_echecs.py gateway/echecs/2026-12-03.jsonl
+```
+
+Le fichier est renommé en `.renvoye` si tout est passé.
 
 ## Tests
 
-Depuis la racine du dépôt :
+Depuis la racine du dépôt (aucun accès réseau, Salesforce est simulé) :
 
 ```powershell
 python -m pytest -q gateway/tests

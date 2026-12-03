@@ -33,3 +33,6 @@ mosquitto/log/
 */__pycache__/
 .pytest_cache/
 */.pytest_cache/
+
+# Passerelle : lots en échec (contiennent des données de bornes)
+gateway/echecs/

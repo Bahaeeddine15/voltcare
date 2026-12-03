@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 from queue import Queue
 from typing import Any
@@ -19,12 +20,16 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from contracts.valider import MessageInvalide, valider_depuis_topic  # noqa: E402
+from gateway.config import client_salesforce_depuis_env  # noqa: E402
 from gateway.conversion import convertir_evenement  # noqa: E402
+from gateway.salesforce import EnvoyeurLots  # noqa: E402
 
 
 LOGGER = logging.getLogger(__name__)
 ENV_FILE = Path(__file__).resolve().parent / ".env"
 TOPIC = "voltcare/bornes/#"
+TOPIC_ERREURS = "voltcare/erreurs"          # contrat MQTT §7 règle 1
+CLIENT_ID = "voltcare-passerelle"           # fixe : session persistante chez Mosquitto
 TAILLE_MEMOIRE_DEDOUBLONS = 10_000
 TYPES_PLATFORM_EVENT = {"boot", "status", "session/start", "session/stop"}
 
@@ -53,9 +58,11 @@ class GatewayProcessor:
     def __init__(
         self,
         capacite_dedoublons: int = TAILLE_MEMOIRE_DEDOUBLONS,
+        sur_message_invalide: Callable[[str, str | bytes], None] | None = None,
     ) -> None:
         self.file_evenements: Queue[dict[str, Any]] = Queue()
         self._recents = RecentMessageIds(capacite_dedoublons)
+        self._sur_message_invalide = sur_message_invalide
 
     def traiter(
         self, topic: str, payload: str | bytes
@@ -64,6 +71,9 @@ class GatewayProcessor:
             type_message = valider_depuis_topic(topic, payload)
         except MessageInvalide as erreur:
             LOGGER.warning("Message MQTT invalide, ignoré (topic=%s) : %s", topic, erreur)
+            if self._sur_message_invalide is not None:
+                # Contrat MQTT §7 règle 1 : republié tel quel pour analyse.
+                self._sur_message_invalide(topic, payload)
             return None
 
         message = json.loads(payload)
@@ -92,6 +102,13 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     load_dotenv(ENV_FILE)
+    client_sf = client_salesforce_depuis_env()
+
+    if "--verifier-salesforce" in sys.argv:
+        if client_sf is None:
+            raise SystemExit(f"Configuration Salesforce absente de {ENV_FILE}.")
+        print(f"Connexion Salesforce OK : {client_sf.verifier_connexion()}")
+        return
 
     hote = os.getenv("MQTT_HOST", "localhost")
     try:
@@ -106,8 +123,26 @@ def main() -> None:
             f"Définissez MQTT_USERNAME et MQTT_PASSWORD dans {ENV_FILE}."
         )
 
-    passerelle = GatewayProcessor()
-    client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2)
+    # Session persistante (client_id fixe + clean_session=False) : Mosquitto
+    # garde les messages QoS 1 reçus pendant un arrêt de la passerelle.
+    client = mqtt.Client(
+        callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+        client_id=os.getenv("MQTT_CLIENT_ID", CLIENT_ID),
+        clean_session=False,
+    )
+
+    def republier_invalide(_topic: str, payload: str | bytes) -> None:
+        client.publish(TOPIC_ERREURS, payload, qos=1)
+
+    passerelle = GatewayProcessor(sur_message_invalide=republier_invalide)
+    envoyeur: EnvoyeurLots | None = None
+    if client_sf is None:
+        LOGGER.warning(
+            "SF_DOMAINE / SF_CLIENT_ID / SF_CLIENT_SECRET absents de %s : "
+            "mode affichage seul, rien n'est envoyé à Salesforce.", ENV_FILE,
+        )
+    else:
+        envoyeur = EnvoyeurLots(passerelle.file_evenements, client_sf)
     client.username_pw_set(utilisateur, mot_de_passe)
     client.reconnect_delay_set(min_delay=1, max_delay=120)
 
@@ -128,14 +163,30 @@ def main() -> None:
         LOGGER.info("Abonné à %s.", TOPIC)
 
     def on_message(_client, _userdata, message) -> None:
-        evenement = passerelle.traiter(message.topic, message.payload)
-        if evenement is not None:
+        # Une erreur inattendue sur un message ne doit pas arrêter la boucle MQTT.
+        try:
+            evenement = passerelle.traiter(message.topic, message.payload)
+        except Exception:
+            LOGGER.exception("Erreur inattendue sur le message du topic %s.", message.topic)
+            return
+        if evenement is not None and envoyeur is None:
             print(json.dumps(evenement, ensure_ascii=False), flush=True)
+            passerelle.file_evenements.get_nowait()  # affichage seul : ne pas accumuler
 
     client.on_connect = on_connect
     client.on_message = on_message
     client.connect(hote, port, keepalive=60)
-    client.loop_forever()
+    if envoyeur is not None:
+        envoyeur.demarrer()
+        LOGGER.info("Envoi à Salesforce toutes les %s s.", envoyeur.intervalle_s)
+    try:
+        client.loop_forever()
+    except KeyboardInterrupt:
+        LOGGER.info("Arrêt demandé.")
+    finally:
+        client.disconnect()
+        if envoyeur is not None:
+            envoyeur.arreter()  # envoie ce qui reste dans la file
 
 
 if __name__ == "__main__":

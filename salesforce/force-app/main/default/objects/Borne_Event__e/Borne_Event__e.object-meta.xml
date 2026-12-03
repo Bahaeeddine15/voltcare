@@ -4,6 +4,6 @@
     <description>Événements transmis par les bornes de recharge</description>
     <eventType>HighVolume</eventType>
     <label>Borne Event</label>
-    <pluralLabel>Brones Event</pluralLabel>
+    <pluralLabel>Bornes Event</pluralLabel>
     <publishBehavior>PublishAfterCommit</publishBehavior>
 </CustomObject>
