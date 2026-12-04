@@ -6,12 +6,14 @@ Les durées sont réduites à quelques dixièmes de seconde.
 """
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 from websockets.asyncio.server import serve
 
 import borne as module_borne
 import csms
+import pannes
 from borne import Borne, lancer_borne
 from config import BORNES
 
@@ -144,6 +146,32 @@ async def test_panne_pendant_une_session_puis_reparation(publies, rapide, monkey
     statuts = [(d["statut"], d["code_erreur"]) for t, c, d in publies if t == "status"]
     assert ("Faulted", "HighTemperature") in statuts
     assert statuts[-1] == ("Available", "NoError")
+
+
+@pytest.mark.asyncio
+async def test_passer_en_panne_coupe_la_surchauffe(monkeypatch):
+    """Régression VC-89 : une panne arrête la surchauffe artificielle et laisse
+    la température redescendre au lieu de continuer à monter."""
+    borne = Borne(BORNES[0], object(), seed=0)
+    monkeypatch.setattr(borne, "call", AsyncMock())
+
+    # Surchauffe artificielle active, température montée bien au-dessus du repos.
+    borne._surchauffe_en_cours = True
+    borne.mesures.injecter_surchauffe(pannes.INTENSITE_SURCHAUFFE_C)
+    for _ in range(80):
+        borne.mesures.pas(30.0)
+    temperature_avant = borne.mesures.temperature_c
+
+    await borne.passer_en_panne("HighTemperature", "Température module 82 °C")
+
+    assert borne.en_panne and borne.statut == "Faulted"
+    assert borne._surchauffe_en_cours is False
+    assert borne.mesures._surchauffe_c == 0.0
+
+    # Le modèle physique reprend son refroidissement progressif.
+    for _ in range(20):
+        borne.mesures.pas(30.0)
+    assert borne.mesures.temperature_c < temperature_avant
 
 
 @pytest.mark.asyncio

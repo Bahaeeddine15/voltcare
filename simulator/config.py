@@ -85,7 +85,13 @@ def anciennete_mois(numero: int) -> int:
     return 6 + numero * 4
 
 
-def build_bornes() -> list[BorneConfig]:
+def build_bornes(reference: date | None = None) -> list[BorneConfig]:
+    """Construit les 15 bornes de démo.
+
+    `reference` permet d'ancrer les dates de mise en service sur une date fixe
+    (générateur d'historique déterministe, VC-89) ; par défaut la date du jour
+    est utilisée, comportement inchangé pour le simulateur.
+    """
     bornes = []
 
     for ville in VILLES:
@@ -97,7 +103,7 @@ def build_bornes() -> list[BorneConfig]:
                 code=f"{ville}-{numero:03d}",
                 ville=ville,
                 station_code=f"ST-{ville}-{station_numero}",
-                date_mise_en_service=mois_avant(anciennete_mois(numero)),
+                date_mise_en_service=mois_avant(anciennete_mois(numero), reference),
                 **modele,
             )
 
