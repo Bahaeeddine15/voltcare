@@ -103,9 +103,13 @@ def _index_initial_wh(puissance_max_w: float, mise_en_service: date,
     return puissance_max_w * heures
 
 
-def _age_mois(mise_en_service: date) -> int:
-    """Nombre de mois écoulés depuis la mise en service (borné à 0)."""
-    today = date.today()
+def _age_mois(mise_en_service: date, reference: date | None = None) -> int:
+    """Nombre de mois écoulés depuis la mise en service (borné à 0).
+
+    `reference` permet d'ancrer le calcul sur une date fixe (générateur
+    d'historique déterministe, VC-89) ; par défaut la date du jour est utilisée.
+    """
+    today = reference or date.today()
     mois = (today.year - mise_en_service.year) * 12 + (today.month - mise_en_service.month)
     return max(0, mois)
 
@@ -121,7 +125,8 @@ class ModeleMesures:
     la suite de mesures est reproductible et indépendante des autres instances.
     """
 
-    def __init__(self, borne: BorneConfig, *, seed: int | None = None) -> None:
+    def __init__(self, borne: BorneConfig, *, seed: int | None = None,
+                 maintenant: datetime | None = None) -> None:
         self._borne = borne
         self._rng = random.Random(seed)
 
@@ -130,16 +135,21 @@ class ModeleMesures:
         )
         self._puissance_max_w = puissance_kw * 1000.0
 
+        # Horloge de référence : par défaut l'instant réel, mais le générateur
+        # d'historique (VC-89) injecte une date fixe pour garantir des mesures
+        # reproductibles indépendamment du jour d'exécution.
+        reference = maintenant.date() if maintenant else None
+
         # Supplément thermique dû au vieillissement, fixé à la création.
         self._vieillissement_c = (
-            _age_mois(borne.date_mise_en_service) * COEFF_VIEILLISSEMENT_C_PAR_MOIS
+            _age_mois(borne.date_mise_en_service, reference) * COEFF_VIEILLISSEMENT_C_PAR_MOIS
         )
 
         # Compteur d'énergie cumulatif : conservé en float pour éviter la dérive
         # due à la troncature, exposé en entier Wh. Il ne part pas de 0 pour
         # ne jamais « reculer » après un redémarrage du simulateur.
         self._energie_wh_float = _index_initial_wh(
-            self._puissance_max_w, borne.date_mise_en_service
+            self._puissance_max_w, borne.date_mise_en_service, maintenant
         )
 
         self._en_charge = False

@@ -317,6 +317,13 @@ class Borne(ChargePoint):
         async with self._verrou:
             self._en_panne.set()
             self._reparee.clear()
+            # Coupe la source artificielle de surchauffe au basculement : sans ce
+            # reset, le supplément thermique resterait actif pendant l'état
+            # Faulted et la température continuerait de monter au lieu de
+            # redescendre. Le refroidissement progressif du modèle physique
+            # reprend ensuite normalement (VC-89).
+            self.mesures.arreter_surchauffe()
+            self._surchauffe_en_cours = False
             await self._arreter_session_sans_verrou(Reason.emergency_stop)
             await self.envoyer_statut(ChargePointStatus.faulted, code_erreur, info)
 
