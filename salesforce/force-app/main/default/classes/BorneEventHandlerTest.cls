@@ -716,7 +716,7 @@ private class BorneEventHandlerTest {
     static void typesPrevusMaisHorsPerimetreSontIgnoresSansErreur() {
         TestDataFactory.creerBorne('MRK-001', idStation());
         List<Borne_Event__e> events = new List<Borne_Event__e>();
-        for (String type : new List<String>{ 'SESSION_DEBUT', 'SESSION_FIN', 'MESURE_AGREGEE' }) {
+        for (String type : new List<String>{ 'SESSION_DEBUT', 'SESSION_FIN' }) {
             events.add(new Borne_Event__e(
                 Type__c = type, Message_Id__c = 'x', Code_Borne__c = 'MRK-001', Horodatage__c = T0
             ));
@@ -863,4 +863,99 @@ private class BorneEventHandlerTest {
 
     update m;
 }
+    // ------------------------------------------------------------------
+    // MESURE_AGREGEE
+    // ------------------------------------------------------------------
+
+    @IsTest
+    static void mesureAgregeeCreeUneMesureLieeALaBorne() {
+        TestDataFactory.creerBorne('MRK-001', idStation());
+
+        BorneEventHandler.handle(new List<Borne_Event__e>{
+            new Borne_Event__e(
+                Type__c = 'MESURE_AGREGEE',
+                Message_Id__c = 'MSG-TEST-001',
+                Code_Borne__c = 'MRK-001',
+                Horodatage__c = T0,
+                Periode_Debut__c = heure(-5),
+                Periode_Fin__c = T0,
+                Nb_Mesures__c = 5,
+                Energie_Wh__c = 1200,
+                Puissance_Moy_W__c = 7200,
+                Temperature_Moy_C__c = 32.5,
+                Temperature_Max_C__c = 38.0,
+                Tension_Moy_V__c = 230.0
+            )
+        });
+
+        List<Mesure_Borne__c> resultat = [
+            SELECT Borne__c, Message_Id__c, Nb_Mesures__c,
+                    Energie_Wh__c, Puissance_Moy_W__c,
+                    Temperature_Moy_C__c, Temperature_Max_C__c,
+                    Tension_Moy_V__c
+            FROM Mesure_Borne__c
+            WHERE Message_Id__c = 'MSG-TEST-001'
+        ];
+
+        System.assertEquals(1, resultat.size());
+        System.assertEquals(borne('MRK-001').Id, resultat[0].Borne__c);
+        System.assertEquals(1200, resultat[0].Energie_Wh__c);
+        System.assertEquals(5, resultat[0].Nb_Mesures__c);
+        System.assertEquals(0, logs().size());
+    }
+
+    @IsTest
+    static void mesureAgregeeRejoueeNeCreePasDeDoublon() {
+        TestDataFactory.creerBorne('MRK-001', idStation());
+
+        Borne_Event__e event = new Borne_Event__e(
+            Type__c = 'MESURE_AGREGEE',
+            Message_Id__c = 'MSG-TEST-002',
+            Code_Borne__c = 'MRK-001',
+            Horodatage__c = T0,
+            Periode_Debut__c = heure(-5),
+            Periode_Fin__c = T0,
+            Nb_Mesures__c = 5,
+            Energie_Wh__c = 1200,
+            Puissance_Moy_W__c = 7200,
+            Temperature_Moy_C__c = 32.5,
+            Temperature_Max_C__c = 38.0,
+            Tension_Moy_V__c = 230.0
+        );
+
+        BorneEventHandler.handle(new List<Borne_Event__e>{ event });
+        BorneEventHandler.handle(new List<Borne_Event__e>{ event });
+
+        System.assertEquals(
+            1,
+            [SELECT COUNT() FROM Mesure_Borne__c WHERE Message_Id__c = 'MSG-TEST-002']
+        );
+        System.assertEquals(0, logs().size());
+    }
+
+    @IsTest
+    static void mesureAgregeeBorneInconnueEstJournalisee() {
+        BorneEventHandler.handle(new List<Borne_Event__e>{
+            new Borne_Event__e(
+                Type__c = 'MESURE_AGREGEE',
+                Message_Id__c = 'MSG-TEST-003',
+                Code_Borne__c = 'INCONNUE',
+                Horodatage__c = T0,
+                Periode_Debut__c = heure(-5),
+                Periode_Fin__c = T0,
+                Nb_Mesures__c = 5,
+                Energie_Wh__c = 1200,
+                Puissance_Moy_W__c = 7200,
+                Temperature_Moy_C__c = 32.5,
+                Temperature_Max_C__c = 38.0,
+                Tension_Moy_V__c = 230.0
+            )
+        });
+
+        System.assertEquals(0, [SELECT COUNT() FROM Mesure_Borne__c]);
+        System.assertEquals(1, logs().size());
+        System.assertEquals('MESURE_AGREGEE', logs()[0].Type_Evenement__c);
+    }
+
 }
+

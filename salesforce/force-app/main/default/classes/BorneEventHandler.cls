@@ -4,7 +4,7 @@
  *
  * Types traités : BOOT, STATUT, INJOIGNABLE, JOIGNABLE.
  * Types prévus au contrat mais hors périmètre VC-85 (ignorés sans erreur) :
- *   SESSION_DEBUT, SESSION_FIN, MESURE_AGREGEE.
+ *   SESSION_DEBUT, SESSION_FIN.
  * Tout autre type (ou type vide) est journalisé dans Integration_Log__c.
  *
  * Limitation : « Firmware non traité : absent du contrat Platform Event v1.0 §3.2 ».
@@ -26,7 +26,7 @@ public without sharing class BorneEventHandler {
 
     // Prévus au contrat, traités par des tickets ultérieurs : ignorés sans erreur
     private static final Set<String> TYPES_HORS_PERIMETRE = new Set<String>{
-        'SESSION_DEBUT', 'SESSION_FIN', 'MESURE_AGREGEE'
+        'SESSION_DEBUT', 'SESSION_FIN'
     };
 
     private static final String SOURCE          = 'PASSERELLE';
@@ -36,6 +36,7 @@ public without sharing class BorneEventHandler {
     private static final Integer MAX_CONTENU    = 32768;        // Integration_Log__c.Contenu__c
     private static final Integer MAX_CODE_BORNE = 20;           // Integration_Log__c.Code_borne__c
     private static final Integer MAX_TYPE       = 30;           // Integration_Log__c.Type_Evenement__c
+    public static final String TYPE_MESURE_AGREGEE = 'MESURE_AGREGEE';
 
     // Table de conversion OCPP -> Statut__c (contrat §6.3)
     private static final Map<String, String> STATUTS = new Map<String, String>{
@@ -95,6 +96,7 @@ public without sharing class BorneEventHandler {
         // 2. Répartir par famille et collecter les codes (aucune requête dans une boucle)
         List<EvenementTrie> bootEvents = new List<EvenementTrie>();
         List<EvenementTrie> etatEvents = new List<EvenementTrie>(); // STATUT, INJOIGNABLE, JOIGNABLE
+        List<EvenementTrie> mesureEvents = new List<EvenementTrie>();
         Set<String> codesBornes   = new Set<String>();
         Set<String> codesStations = new Set<String>();
         List<Integration_Log__c> logs = new List<Integration_Log__c>();
@@ -110,6 +112,8 @@ public without sharing class BorneEventHandler {
                 }
             } else if (type == TYPE_STATUT || type == TYPE_INJOIGNABLE || type == TYPE_JOIGNABLE) {
                 etatEvents.add(t);
+            } else if (type == TYPE_MESURE_AGREGEE) {
+                mesureEvents.add(t);
             } else if (type != null && TYPES_HORS_PERIMETRE.contains(type)) {
                 continue; // hors périmètre VC-85 : ignoré volontairement
             } else {
@@ -133,6 +137,10 @@ public without sharing class BorneEventHandler {
         // 4. STATUT / INJOIGNABLE / JOIGNABLE dans l'ordre chronologique.
         //    Les mises à jour d'une même borne sont fusionnées : un Id ne peut apparaître
         //    qu'une fois dans la liste d'update.
+        //  MESURE_AGREGEE : création ou mise à jour des mesures
+        if (!mesureEvents.isEmpty()) {
+            traiterMesures(mesureEvents, bornesByCode, logs);
+        }
         if (!etatEvents.isEmpty()) {
             Map<String, Borne__c> majParCode = new Map<String, Borne__c>();
             Map<String, Borne_Event__e> sources = new Map<String, Borne_Event__e>();
@@ -479,4 +487,92 @@ public without sharing class BorneEventHandler {
         }
         return valeur.substring(0, max);
     }
+
+
+    // ------------------------------------------------------------------
+    // MESURE_AGREGEE : enregistrement des mesures (VC-87)
+    // ------------------------------------------------------------------
+    private static void traiterMesures(
+        List<EvenementTrie> events,
+        Map<String, Borne__c> bornesByCode,
+        List<Integration_Log__c> logs
+    ) {
+        // Un seul enregistrement par Message_Id__c dans un même lot.
+        // En cas de doublon, le dernier événement chronologique est conservé.
+        Map<String, EvenementTrie> parMessageId = new Map<String, EvenementTrie>();
+
+        for (EvenementTrie t : events) {
+            Borne_Event__e event = t.event;
+            String code = event.Code_Borne__c;
+
+            if (String.isBlank(code) || !bornesByCode.containsKey(code)) {
+                logs.add(createLog(
+                    TYPE_MESURE_AGREGEE,
+                    code,
+                    'Borne inconnue ou code borne manquant pour MESURE_AGREGEE.',
+                    event
+                ));
+                continue;
+            }
+
+            if (String.isBlank(event.Message_Id__c)) {
+                logs.add(createLog(
+                    TYPE_MESURE_AGREGEE,
+                    code,
+                    'Message_Id__c manquant pour MESURE_AGREGEE.',
+                    event
+                ));
+                continue;
+            }
+
+            parMessageId.put(event.Message_Id__c, t);
+        }
+
+        if (parMessageId.isEmpty()) {
+            return;
+        }
+
+        List<String> messageIds = new List<String>(parMessageId.keySet());
+        List<Mesure_Borne__c> mesures = new List<Mesure_Borne__c>();
+        List<Borne_Event__e> sources = new List<Borne_Event__e>();
+
+        for (String messageId : messageIds) {
+            Borne_Event__e event = parMessageId.get(messageId).event;
+            Borne__c borne = bornesByCode.get(event.Code_Borne__c);
+
+            mesures.add(new Mesure_Borne__c(
+                Borne__c = borne.Id,
+                Message_Id__c = event.Message_Id__c,
+                Periode_Debut__c = event.Periode_Debut__c,
+                Periode_Fin__c = event.Periode_Fin__c,
+                Nb_Mesures__c = event.Nb_Mesures__c,
+                Energie_Wh__c = event.Energie_Wh__c,
+                Puissance_Moy_W__c = event.Puissance_Moy_W__c,
+                Temperature_Moy_C__c = event.Temperature_Moy_C__c,
+                Temperature_Max_C__c = event.Temperature_Max_C__c,
+                Tension_Moy_V__c = event.Tension_Moy_V__c
+            ));
+
+            sources.add(event);
+        }
+
+        // Upsert via External ID : un message rejoué ne crée pas de doublon.
+        List<Database.UpsertResult> resultats = Database.upsert(
+            mesures,
+            Mesure_Borne__c.Fields.Message_Id__c,
+            false
+        );
+
+        for (Integer i = 0; i < resultats.size(); i++) {
+            if (!resultats[i].isSuccess()) {
+                logs.add(createLog(
+                    TYPE_MESURE_AGREGEE,
+                    sources[i].Code_Borne__c,
+                    messages(resultats[i].getErrors()),
+                    sources[i]
+                ));
+            }
+        }
+    }
+
 }
