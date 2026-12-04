@@ -12,6 +12,10 @@ from pathlib import Path
 from queue import Queue
 from typing import Any
 
+import threading
+
+from gateway.agregation import AgregateurMesures
+
 import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
 
@@ -59,10 +63,12 @@ class GatewayProcessor:
         self,
         capacite_dedoublons: int = TAILLE_MEMOIRE_DEDOUBLONS,
         sur_message_invalide: Callable[[str, str | bytes], None] | None = None,
+        intervalle_agregation_minutes: int = 60,
     ) -> None:
         self.file_evenements: Queue[dict[str, Any]] = Queue()
         self._recents = RecentMessageIds(capacite_dedoublons)
         self._sur_message_invalide = sur_message_invalide
+        self._agregateur = AgregateurMesures(intervalle_agregation_minutes)
 
     def traiter(
         self, topic: str, payload: str | bytes
@@ -85,6 +91,15 @@ class GatewayProcessor:
             LOGGER.info("Message MQTT en double ignoré (message_id=%s).", message_id)
             return None
 
+        if type_message == "meter":
+            self._agregateur.ajouter(message)
+            self._recents.ajouter(message_id)
+            LOGGER.debug(
+                "Mesure reçue et ajoutée à l'agrégation (borne=%s).",
+                message["code_borne"],
+            )
+            return None
+
         if type_message not in TYPES_PLATFORM_EVENT:
             self._recents.ajouter(message_id)
             LOGGER.debug("Message MQTT %s validé mais non transmis directement.", type_message)
@@ -94,6 +109,23 @@ class GatewayProcessor:
         self.file_evenements.put(evenement)
         self._recents.ajouter(message_id)
         return evenement
+
+    def finaliser_periodes_terminees(
+        self, maintenant=None
+    ) -> list[dict[str, Any]]:
+        """Finalize completed periods and add their events to the outgoing queue."""
+        evenements = self._agregateur.finaliser_periodes_terminees(maintenant)
+
+        for evenement in evenements:
+            self.file_evenements.put(evenement)
+
+            LOGGER.info(
+                "Agrégation terminée : borne=%s, mesures=%s.",
+                evenement["Code_Borne__c"],
+                evenement["Nb_Mesures__c"],
+            )
+
+        return evenements
 
 
 def main() -> None:
@@ -134,7 +166,21 @@ def main() -> None:
     def republier_invalide(_topic: str, payload: str | bytes) -> None:
         client.publish(TOPIC_ERREURS, payload, qos=1)
 
-    passerelle = GatewayProcessor(sur_message_invalide=republier_invalide)
+    try:
+        intervalle_agregation = int(
+            os.getenv("AGREGATION_INTERVALLE_MINUTES", "60")
+        )
+    except ValueError as erreur:
+        raise RuntimeError(
+            "AGREGATION_INTERVALLE_MINUTES doit être un entier."
+        ) from erreur
+
+    if intervalle_agregation < 1:
+        raise RuntimeError(
+            "AGREGATION_INTERVALLE_MINUTES doit être supérieur ou égal à 1."
+        )
+    
+    passerelle = GatewayProcessor(sur_message_invalide=republier_invalide, intervalle_agregation_minutes=intervalle_agregation)
     envoyeur: EnvoyeurLots | None = None
     if client_sf is None:
         LOGGER.warning(
@@ -179,11 +225,37 @@ def main() -> None:
     if envoyeur is not None:
         envoyeur.demarrer()
         LOGGER.info("Envoi à Salesforce toutes les %s s.", envoyeur.intervalle_s)
+
+    arret_agregation = threading.Event()
+
+    def boucle_agregation() -> None:
+        while not arret_agregation.wait(1):
+            try:
+                evenements = passerelle.finaliser_periodes_terminees()
+
+                # In display-only mode, print and remove generated events.
+                if envoyeur is None:
+                    for evenement in evenements:
+                        print(json.dumps(evenement, ensure_ascii=False), flush=True)
+                        passerelle.file_evenements.get_nowait()
+
+            except Exception:
+                LOGGER.exception("Erreur pendant la finalisation des agrégations.")
+
+    thread_agregation = threading.Thread(
+        target=boucle_agregation,
+        name="agregation-mesures",
+        daemon=True,
+    )
+    thread_agregation.start()
+    
     try:
         client.loop_forever()
     except KeyboardInterrupt:
         LOGGER.info("Arrêt demandé.")
     finally:
+        arret_agregation.set()
+        thread_agregation.join(timeout=5)
         client.disconnect()
         if envoyeur is not None:
             envoyeur.arreter()  # envoie ce qui reste dans la file

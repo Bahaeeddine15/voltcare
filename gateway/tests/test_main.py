@@ -3,6 +3,7 @@ import logging
 
 from gateway.main import GatewayProcessor
 
+from datetime import datetime, timezone
 
 def test_message_invalide_est_journalise_et_ignore(caplog):
     passerelle = GatewayProcessor()
@@ -72,3 +73,44 @@ def test_message_valide_non_republie(exemples_contrat):
         "voltcare/bornes/MRK-001/status", json.dumps(exemples_contrat["status"])
     )
     assert republies == []
+
+def test_meter_est_agrege_puis_ajoute_a_la_file(exemples_contrat):
+    passerelle = GatewayProcessor(intervalle_agregation_minutes=1)
+
+    message = dict(exemples_contrat["meter"])
+    message["horodatage"] = "2026-12-04T10:00:10Z"
+
+    resultat = passerelle.traiter(
+        f"voltcare/bornes/{message['code_borne']}/meter",
+        json.dumps(message),
+    )
+
+    # A raw meter message must not be sent directly.
+    assert resultat is None
+    assert passerelle.file_evenements.empty()
+
+    # Finalize the period after its end.
+    maintenant = datetime(2026, 12, 4, 10, 1, tzinfo=timezone.utc)
+    evenements = passerelle.finaliser_periodes_terminees(maintenant)
+
+    assert len(evenements) == 1
+    assert evenements[0]["Type__c"] == "MESURE_AGREGEE"
+    assert passerelle.file_evenements.qsize() == 1
+
+
+def test_meter_doublon_n_est_compte_qu_une_fois(exemples_contrat):
+    passerelle = GatewayProcessor(intervalle_agregation_minutes=1)
+
+    message = dict(exemples_contrat["meter"])
+    message["horodatage"] = "2026-12-04T10:00:10Z"
+    payload = json.dumps(message)
+    topic = f"voltcare/bornes/{message['code_borne']}/meter"
+
+    passerelle.traiter(topic, payload)
+    passerelle.traiter(topic, payload)
+
+    maintenant = datetime(2026, 12, 4, 10, 1, tzinfo=timezone.utc)
+    evenements = passerelle.finaliser_periodes_terminees(maintenant)
+
+    assert len(evenements) == 1
+    assert evenements[0]["Nb_Mesures__c"] == 1
