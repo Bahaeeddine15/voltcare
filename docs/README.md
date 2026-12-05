@@ -31,3 +31,4 @@ Fiches de réalisation des sous-tâches IA, dans `ia/` :
 | Fiche | Sujet |
 |---|---|
 | `VC-90(VC-41)_aya_indicateurs_dataset.md` | Calcul des 10 indicateurs du contrat IA et dataset étiqueté |
+| `VC-91(VC-41)_malika_entrainement_modele.md` | Entraînement et évaluation du modèle de prédiction (ROC AUC 0,81) |

@@ -245,11 +245,12 @@ def test_messages_conformes_aux_schemas_contractuels(tmp_path, monkeypatch):
 
 
 def test_frequence_des_pannes_reglable(tmp_path):
-    # Probabilités nulles : aucune surchauffe ni panne, seulement des sessions.
+    # Probabilités nulles : plus de surchauffe brutale ni de panne aléatoire ;
+    # seules restent les pannes dues à l'usure, toutes en HighTemperature.
     sans = g.generer(tmp_path / "sans", seed=SEED, nb_jours=1,
                      proba_surchauffe=0.0, proba_panne=0.0)
     assert sans["sessions"] > 0
-    assert sans["surchauffes"] == 0 and sans["pannes"] == 0
+    assert sans["pannes"] == sans["surchauffes"]
 
     # Probabilités élevées : beaucoup plus de pannes qu'avec les valeurs par défaut.
     beaucoup = g.generer(tmp_path / "beaucoup", seed=SEED, nb_jours=1,
@@ -267,3 +268,60 @@ def test_options_de_ligne_de_commande():
     defaut = g._parser().parse_args([])
     assert defaut.proba_surchauffe == g.PROBA_SURCHAUFFE_SESSION
     assert defaut.proba_panne == g.PROBA_PANNE_TICK
+
+
+# --- Usure : les pannes doivent être prévisibles (VC-91) ----------------------
+
+def _simuler_borne(jours: int, seed: int = SEED):
+    """Simule une borne seule et relève l'usure à chaque pas et à chaque panne."""
+    import random
+    from datetime import timedelta, timezone
+
+    config = build_bornes()[4]   # borne la plus ancienne de MRK
+    debut = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    borne = g._BorneSimulee(config, random.Random(seed), debut)
+    usures, usures_panne, temperatures = [], [], []
+    for _ in range(int(jours * 86400 / g.PAS_S)):
+        usure_avant = borne.usure
+        for type_, donnees in borne.pas():
+            if type_ == "status" and donnees["statut"] == "Faulted":
+                usures_panne.append(usure_avant)
+            if type_ == "meter" and borne.phase == g._CHARGE:
+                temperatures.append((usure_avant, donnees["temperature_c"]))
+        usures.append(borne.usure)
+    return borne, usures, usures_panne, temperatures
+
+
+def test_les_pannes_surviennent_quand_la_borne_est_usee():
+    _, usures, usures_panne, _ = _simuler_borne(jours=20)
+    assert len(usures_panne) >= 3
+    moyenne = sum(usures) / len(usures)
+    moyenne_panne = sum(usures_panne) / len(usures_panne)
+    assert moyenne_panne > moyenne + 0.15
+
+
+def test_une_borne_usee_chauffe_davantage_en_charge():
+    _, _, _, temperatures = _simuler_borne(jours=20)
+    usees = [t for u, t in temperatures if u > 0.45]
+    neuves = [t for u, t in temperatures if u < 0.15]
+    assert usees and neuves
+    assert sum(usees) / len(usees) > sum(neuves) / len(neuves) + 2.0
+
+
+def test_la_reparation_remet_la_borne_presque_a_neuf():
+    borne, _, _, _ = _simuler_borne(jours=20)
+    borne._usure = 1.2
+    borne._reparer()
+    assert borne.usure <= 0.15
+
+
+def test_usure_sans_effet_sur_le_simulateur_temps_reel():
+    from mesures import ModeleMesures
+
+    config = build_bornes()[0]
+    sain = ModeleMesures(config, seed=1, maintenant=datetime(2026, 11, 1))
+    temoin = ModeleMesures(config, seed=1, maintenant=datetime(2026, 11, 1))
+    temoin.regler_usure(0.0, 0.0)
+    for modele in (sain, temoin):
+        modele.demarrer_session()
+    assert [sain.pas() for _ in range(50)] == [temoin.pas() for _ in range(50)]

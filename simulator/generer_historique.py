@@ -27,7 +27,7 @@ from pathlib import Path
 import historique
 
 from config import build_bornes
-from mesures import ModeleMesures
+from mesures import ModeleMesures, _age_mois
 from pannes import (
     CODES_PANNES_ALEATOIRES,
     INTENSITE_SURCHAUFFE_C,
@@ -70,6 +70,24 @@ PROBA_BADGE_INCONNU = 0.1
 # l'entraînement (VC-91).
 PROBA_SURCHAUFFE_SESSION = 0.006   # part des sessions démarrant en surchauffe
 PROBA_PANNE_TICK = 0.000016        # panne aléatoire directe, par pas de 30 s en charge
+
+# Usure (VC-91) : sans elle, les pannes tombaient au hasard et aucun indicateur
+# ne permettait de les anticiper (ROC AUC ≈ 0,5). Chaque borne s'use avec le
+# temps, plus vite si elle est ancienne et quand elle charge ; la réparation la
+# remet presque à neuf. Une borne usée :
+#   - chauffe davantage (jusqu'à +DEGRADATION_MAX_C °C) : en charge, elle finit
+#     par dépasser SEUIL_TEMPERATURE_C et tombe en panne HighTemperature, après
+#     plusieurs jours de températures en hausse (signe avant-coureur) ;
+#   - a une tension plus instable et plus basse (jusqu'à ±INSTABILITE_MAX_V V) ;
+#   - a plus de risques de surchauffe brutale et de panne aléatoire.
+USURE_JOURS_REFERENCE = 8.0    # jours pour qu'une borne de 2 ans passe de 0 à 1
+DEGRADATION_MAX_C = 12.0       # supplément thermique à usure = 1
+INSTABILITE_MAX_V = 6.0        # tension : sigma +6 V et moyenne -3 V à usure = 1
+#
+# Réglage retenu après comparaison (30 jours, modèle de VC-91 inchangé) :
+# ROC AUC sur la période de test 0,81 (seed 42), 0,83 (seed 7), 0,87 (seed 123),
+# contre 0,44 sans usure ; ~120 pannes en 30 jours, ~26 % de lignes positives.
+USURE_MAX = 1.5
 
 # Raisons d'arrêt normales d'une session.
 RAISONS_NORMALES = ("Local", "EVDisconnected")
@@ -134,6 +152,16 @@ class _BorneSimulee:
         self.mesures = ModeleMesures(config, seed=rng.randint(0, 2**31 - 1),
                                      maintenant=debut.replace(tzinfo=None))
 
+        # Usure initiale et vitesse d'usure propres à la borne : les bornes
+        # anciennes s'usent plus vite (l'âge devient un indicateur utile).
+        age_mois = _age_mois(config.date_mise_en_service, debut.date())
+        self._vitesse_usure = (
+            (age_mois / 24.0) * rng.uniform(0.7, 1.3)
+            / (USURE_JOURS_REFERENCE * 86400.0)
+        )
+        self._usure = rng.uniform(0.0, 0.6)
+        self._appliquer_usure()
+
         self.phase = _REPOS
         self.transaction_id: int | None = None
         self.id_tag: str | None = None
@@ -160,6 +188,32 @@ class _BorneSimulee:
         }
 
     # --------------------------------------------------------
+    # Usure
+    # --------------------------------------------------------
+
+    @property
+    def usure(self) -> float:
+        return self._usure
+
+    def _appliquer_usure(self) -> None:
+        self.mesures.regler_usure(
+            DEGRADATION_MAX_C * self._usure ** 2,
+            INSTABILITE_MAX_V * self._usure,
+        )
+
+    def _facteur_risque(self) -> float:
+        """Multiplie les probabilités de panne : quasi nul si neuve, élevé si usée."""
+        return 4.0 * self._usure ** 2
+
+    def _user(self) -> None:
+        en_charge = self.phase == _CHARGE
+        self._usure = min(
+            USURE_MAX,
+            self._usure + self._vitesse_usure * PAS_S * (1.5 if en_charge else 0.5),
+        )
+        self._appliquer_usure()
+
+    # --------------------------------------------------------
     # Transitions métier
     # --------------------------------------------------------
 
@@ -177,7 +231,7 @@ class _BorneSimulee:
 
         # Certaines sessions démarrent en surchauffe : la température grimpe
         # jusqu'au seuil critique et déclenchera HighTemperature.
-        if self._rng.random() < self._proba_surchauffe:
+        if self._rng.random() < self._proba_surchauffe * self._facteur_risque():
             self.mesures.injecter_surchauffe(INTENSITE_SURCHAUFFE_C)
             self._surchauffe = True
 
@@ -255,6 +309,9 @@ class _BorneSimulee:
         return evenements
 
     def _reparer(self) -> list[tuple[str, dict]]:
+        # La réparation tient lieu de maintenance : la borne repart presque neuve.
+        self._usure = self._rng.uniform(0.0, 0.15)
+        self._appliquer_usure()
         self.phase = _REPOS
         self._pause_restante = self._rng.uniform(PAUSE_MIN_S, PAUSE_MAX_S)
         self.stats["reparations"] += 1
@@ -282,6 +339,8 @@ class _BorneSimulee:
     def pas(self) -> list[tuple[str, dict]]:
         """Avance la borne d'un pas et renvoie les événements de ce pas."""
         evenements: list[tuple[str, dict]] = []
+        if self.phase != _PANNE:
+            self._user()
 
         # 1) Progression des phases « sans mesure » (repos et panne).
         demarree_ce_pas = False
@@ -316,9 +375,11 @@ class _BorneSimulee:
         #    porte ainsi toujours un start et un stop à des horodatages distincts
         #    (évite les sessions de durée nulle avec énergie transférée).
         if self.phase == _CHARGE:
-            if self._surchauffe and mesure.temperature_c >= SEUIL_TEMPERATURE_C:
+            # Seuil franchi par surchauffe brutale OU par l'usure progressive.
+            if mesure.temperature_c >= SEUIL_TEMPERATURE_C:
                 evenements += self._passer_en_panne("HighTemperature")
-            elif not demarree_ce_pas and self._rng.random() < self._proba_panne:
+            elif (not demarree_ce_pas
+                  and self._rng.random() < self._proba_panne * self._facteur_risque()):
                 evenements += self._passer_en_panne(
                     self._rng.choice(CODES_PANNES_ALEATOIRES)
                 )

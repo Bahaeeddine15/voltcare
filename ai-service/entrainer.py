@@ -533,6 +533,7 @@ def main():
             },
         },
         MODEL_PATH,
+        compress=3,  # ~5x plus petit dans Git, chargement inchangé
     )
 
     print(f"\nModèle sauvegardé : {MODEL_PATH}")
