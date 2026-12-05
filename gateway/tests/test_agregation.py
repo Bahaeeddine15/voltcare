@@ -118,3 +118,36 @@ def test_periode_finalisee_une_seule_fois():
 def test_intervalle_invalide():
     with pytest.raises(ValueError):
         AgregateurMesures(intervalle_minutes=0)
+
+
+def test_ajouts_et_finalisations_en_parallele_sans_perte():
+    """Le thread MQTT ajoute pendant que le thread d'agrégation finalise."""
+    import threading
+    from datetime import datetime, timedelta, timezone
+
+    from gateway.agregation import AgregateurMesures
+
+    agregateur = AgregateurMesures(intervalle_minutes=1)
+    debut = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
+    nb_messages = 3000
+    envoyes = []
+    termine = threading.Event()
+
+    def finaliser_en_boucle():
+        while not termine.is_set():
+            envoyes.extend(agregateur.finaliser_periodes_terminees(debut + timedelta(hours=2)))
+        envoyes.extend(agregateur.finaliser_periodes_terminees(debut + timedelta(hours=2)))
+
+    thread = threading.Thread(target=finaliser_en_boucle)
+    thread.start()
+    for i in range(nb_messages):
+        horodatage = (debut + timedelta(seconds=i % 3600)).isoformat().replace("+00:00", "Z")
+        agregateur.ajouter({
+            "code_borne": f"MRK-00{1 + i % 3}", "horodatage": horodatage,
+            "energie_wh": 1000 + i, "puissance_w": 7000.0,
+            "temperature_c": 40.0, "tension_v": 230.0,
+        })
+    termine.set()
+    thread.join()
+
+    assert sum(e["Nb_Mesures__c"] for e in envoyes) == nb_messages

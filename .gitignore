@@ -36,3 +36,6 @@ mosquitto/log/
 
 # Passerelle : lots en échec (contiennent des données de bornes)
 gateway/echecs/
+
+# Dataset IA généré (reproductible : voir docs/ia/VC-90)
+ai-service/data/
