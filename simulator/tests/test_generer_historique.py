@@ -242,3 +242,28 @@ def test_messages_conformes_aux_schemas_contractuels(tmp_path, monkeypatch):
     assert not problemes, f"messages non conformes : {problemes}"
     # Tous les types produits par le générateur sont couverts et validés.
     assert types_vus == {"boot", "status", "session/start", "session/stop", "meter"}
+
+
+def test_frequence_des_pannes_reglable(tmp_path):
+    # Probabilités nulles : aucune surchauffe ni panne, seulement des sessions.
+    sans = g.generer(tmp_path / "sans", seed=SEED, nb_jours=1,
+                     proba_surchauffe=0.0, proba_panne=0.0)
+    assert sans["sessions"] > 0
+    assert sans["surchauffes"] == 0 and sans["pannes"] == 0
+
+    # Probabilités élevées : beaucoup plus de pannes qu'avec les valeurs par défaut.
+    beaucoup = g.generer(tmp_path / "beaucoup", seed=SEED, nb_jours=1,
+                         proba_surchauffe=0.5, proba_panne=0.001)
+    defaut = g.generer(tmp_path / "defaut", seed=SEED, nb_jours=1)
+    assert beaucoup["pannes"] > defaut["pannes"]
+
+
+def test_options_de_ligne_de_commande():
+    args = g._parser().parse_args(
+        ["--proba-surchauffe", "0.01", "--proba-panne", "0.00005"]
+    )
+    assert args.proba_surchauffe == 0.01
+    assert args.proba_panne == 0.00005
+    defaut = g._parser().parse_args([])
+    assert defaut.proba_surchauffe == g.PROBA_SURCHAUFFE_SESSION
+    assert defaut.proba_panne == g.PROBA_PANNE_TICK

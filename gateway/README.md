@@ -107,7 +107,11 @@ Copier `gateway/.env.example` vers `gateway/.env`, puis :
   (voir `mosquitto/README.md`) ;
 - renseigner `SF_DOMAINE`, `SF_CLIENT_ID` et `SF_CLIENT_SECRET` pour envoyer à
   Salesforce. **Si les trois sont vides**, la passerelle tourne en *mode
-  affichage seul* : elle affiche les événements en JSON sans rien envoyer.
+  affichage seul* : elle affiche les événements en JSON sans rien envoyer ;
+- `AGREGATION_INTERVALLE_MINUTES` : durée d'une période de mesures agrégées
+  (VC-87). Laisser **60** : une `Mesure_Borne__c` par heure, comme l'attend
+  l'API IA (24 mesures au plus sur 24 h). Mettre `1` uniquement pour voir
+  rapidement des mesures arriver pendant un test, puis revenir à 60.
 
 Depuis la racine du dépôt :
 

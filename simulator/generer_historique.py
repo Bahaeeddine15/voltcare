@@ -62,11 +62,14 @@ REPARATION_MAX_S = 14400
 BADGES_CLIENTS = ("CLI-0001", "CLI-0002", "CLI-0003")
 PROBA_BADGE_INCONNU = 0.1
 
-# Épisodes à produire pour l'IA (VC-90) : ces probabilités visent à garantir des
-# cas de surchauffe et de panne exploitables, sans prétendre reproduire une
-# distribution réelle connue.
-PROBA_SURCHAUFFE_SESSION = 0.08   # part des sessions démarrant en surchauffe
-PROBA_PANNE_TICK = 0.0002         # panne aléatoire directe, par pas de 30 s en charge
+# Fréquence des pannes (réglable avec --proba-surchauffe / --proba-panne).
+# Valeurs par défaut : environ une panne par borne tous les 4 jours, soit
+# ~24 % de lignes « panne dans les 24 h » dans le dataset de VC-90 (30 jours,
+# seed 42). Les anciennes valeurs (0.08 / 0.0002) donnaient 2 à 3 pannes par
+# borne et par jour et un dataset positif à 96,7 %, inutilisable pour
+# l'entraînement (VC-91).
+PROBA_SURCHAUFFE_SESSION = 0.006   # part des sessions démarrant en surchauffe
+PROBA_PANNE_TICK = 0.000016        # panne aléatoire directe, par pas de 30 s en charge
 
 # Raisons d'arrêt normales d'une session.
 RAISONS_NORMALES = ("Local", "EVDisconnected")
@@ -118,10 +121,14 @@ class _BorneSimulee:
     réparation) de façon synchrone et déterministe, sur une grille de 30 s.
     """
 
-    def __init__(self, config, rng: random.Random, debut: datetime) -> None:
+    def __init__(self, config, rng: random.Random, debut: datetime, *,
+                 proba_surchauffe: float = PROBA_SURCHAUFFE_SESSION,
+                 proba_panne: float = PROBA_PANNE_TICK) -> None:
         self.config = config
         self.code = config.code
         self._rng = rng
+        self._proba_surchauffe = proba_surchauffe
+        self._proba_panne = proba_panne
         # ModeleMesures raisonne en datetime naïf (comme datetime.now()) ; on lui
         # fournit l'ancre sans fuseau pour rester cohérent avec son modèle.
         self.mesures = ModeleMesures(config, seed=rng.randint(0, 2**31 - 1),
@@ -170,7 +177,7 @@ class _BorneSimulee:
 
         # Certaines sessions démarrent en surchauffe : la température grimpe
         # jusqu'au seuil critique et déclenchera HighTemperature.
-        if self._rng.random() < PROBA_SURCHAUFFE_SESSION:
+        if self._rng.random() < self._proba_surchauffe:
             self.mesures.injecter_surchauffe(INTENSITE_SURCHAUFFE_C)
             self._surchauffe = True
 
@@ -311,7 +318,7 @@ class _BorneSimulee:
         if self.phase == _CHARGE:
             if self._surchauffe and mesure.temperature_c >= SEUIL_TEMPERATURE_C:
                 evenements += self._passer_en_panne("HighTemperature")
-            elif not demarree_ce_pas and self._rng.random() < PROBA_PANNE_TICK:
+            elif not demarree_ce_pas and self._rng.random() < self._proba_panne:
                 evenements += self._passer_en_panne(
                     self._rng.choice(CODES_PANNES_ALEATOIRES)
                 )
@@ -340,7 +347,9 @@ def _preparer_sortie(sortie: Path) -> None:
 
 
 def generer(sortie, seed: int, *, nb_jours: int = NB_JOURS_DEFAUT,
-            date_fin: date = DATE_FIN_DEFAUT) -> dict:
+            date_fin: date = DATE_FIN_DEFAUT,
+            proba_surchauffe: float = PROBA_SURCHAUFFE_SESSION,
+            proba_panne: float = PROBA_PANNE_TICK) -> dict:
     """Génère l'historique et renvoie des statistiques agrégées.
 
     `sortie` est un répertoire de fichiers CSV quotidiens. L'horloge virtuelle
@@ -360,7 +369,8 @@ def generer(sortie, seed: int, *, nb_jours: int = NB_JOURS_DEFAUT,
 
     rng_maitre = random.Random(seed)
     bornes = [
-        _BorneSimulee(cfg, random.Random(rng_maitre.randint(0, 2**31 - 1)), debut)
+        _BorneSimulee(cfg, random.Random(rng_maitre.randint(0, 2**31 - 1)), debut,
+                      proba_surchauffe=proba_surchauffe, proba_panne=proba_panne)
         for cfg in sorted(bornes_config, key=lambda b: b.code)
     ]
 
@@ -465,13 +475,25 @@ def _parser() -> argparse.ArgumentParser:
         "--jours", type=int, default=NB_JOURS_DEFAUT,
         help=f"Nombre de jours à générer (défaut {NB_JOURS_DEFAUT}).",
     )
+    parser.add_argument(
+        "--proba-surchauffe", type=float, default=PROBA_SURCHAUFFE_SESSION,
+        help="Part des sessions qui démarrent en surchauffe "
+             f"(défaut {PROBA_SURCHAUFFE_SESSION}).",
+    )
+    parser.add_argument(
+        "--proba-panne", type=float, default=PROBA_PANNE_TICK,
+        help="Probabilité d'une panne aléatoire par pas de 30 s en charge "
+             f"(défaut {PROBA_PANNE_TICK}).",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        stats = generer(args.sortie, args.seed, nb_jours=args.jours)
+        stats = generer(args.sortie, args.seed, nb_jours=args.jours,
+                        proba_surchauffe=args.proba_surchauffe,
+                        proba_panne=args.proba_panne)
     except RuntimeError as erreur:
         print(f"ÉCHEC : {erreur}", file=sys.stderr)
         return 1

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from statistics import fmean
@@ -68,6 +69,10 @@ class AgregateurMesures:
         self._periodes: dict[
             tuple[str, datetime], PeriodeMesures
         ] = {}
+        # ajouter() est appelé par le thread MQTT, finaliser_periodes_terminees()
+        # par le thread d'agrégation : le verrou évite qu'une mesure arrivant à
+        # la fin d'une période soit ajoutée à une période déjà envoyée (perdue).
+        self._verrou = threading.Lock()
 
     def _debut_periode(self, horodatage: datetime) -> datetime:
         """Return the UTC start of the period containing the timestamp."""
@@ -88,13 +93,14 @@ class AgregateurMesures:
         debut = self._debut_periode(horodatage)
         cle = (code_borne, debut)
 
-        if cle not in self._periodes:
-            self._periodes[cle] = PeriodeMesures(
-                debut=debut,
-                fin=debut + self.intervalle,
-            )
+        with self._verrou:
+            if cle not in self._periodes:
+                self._periodes[cle] = PeriodeMesures(
+                    debut=debut,
+                    fin=debut + self.intervalle,
+                )
 
-        self._periodes[cle].ajouter(message)
+            self._periodes[cle].ajouter(message)
 
     def finaliser_periodes_terminees(
         self, maintenant: datetime | None = None
@@ -103,17 +109,13 @@ class AgregateurMesures:
         maintenant = maintenant or datetime.now(timezone.utc)
         maintenant = maintenant.astimezone(timezone.utc)
 
-        evenements = []
+        with self._verrou:
+            terminees = [
+                (cle, self._periodes.pop(cle))
+                for cle, periode in list(self._periodes.items())
+                if periode.fin <= maintenant
+            ]
 
-        cles_terminees = [
-            cle
-            for cle, periode in self._periodes.items()
-            if periode.fin <= maintenant
-        ]
-
-        for cle in cles_terminees:
-            code_borne, _ = cle
-            periode = self._periodes.pop(cle)
-            evenements.append(periode.convertir(code_borne))
-
-        return evenements
+        # La conversion se fait hors du verrou : les périodes retirées ne sont
+        # plus visibles par ajouter().
+        return [periode.convertir(code_borne) for (code_borne, _), periode in terminees]
