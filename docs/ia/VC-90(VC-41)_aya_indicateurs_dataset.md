@@ -61,10 +61,10 @@ python ai-service/construire_dataset.py --entree simulator/data/dataset_vc89 --s
 | Période | 1er au 30 novembre 2026 |
 | Durée | 30 jours |
 | Nombre de bornes | 15 |
-| Messages générés | 1 401 501 |
-| Sessions | 17 585 |
-| Pannes | 117 |
-| Réparations | 117 |
+| Messages générés | 1 401 009 |
+| Sessions | 17 503 |
+| Pannes | 118 |
+| Réparations | 118 |
 
 Le script `construire_dataset.py` traite les fichiers CSV et réalise les opérations suivantes :
 
@@ -96,12 +96,14 @@ Le dataset final est généré dans :
 | Lignes générées | 10 065 |
 | Bornes représentées | 15 |
 | Observations par borne | 671 |
-| `panne_24h = 1` | 2 417 (24,0 %) |
-| `panne_24h = 0` | 7 648 (76,0 %) |
+| `panne_24h = 1` | 2 594 (25,8 %) |
+| `panne_24h = 0` | 7 471 (74,2 %) |
 | Heures avec historique incomplet exclues | 0 |
 | Heures finales exclues faute de données futures | 375 |
 
 **Mise à jour (05/12) :** la première version du générateur produisait 2 à 3 pannes par borne et par jour (1 211 pannes en 30 jours), ce qui donnait 96,7 % de lignes `panne_24h = 1` : un modèle aurait appris à toujours répondre « panne ». La fréquence est maintenant réglable (`--proba-surchauffe`, `--proba-panne`) et, par défaut, d'environ une panne par borne tous les 4 jours, soit **24 % de lignes positives**.
+
+**Mise à jour (05/12, soir) :** les pannes dépendent maintenant de l'usure de la borne (température et tension se dégradent avant une panne), pour que les indicateurs permettent de les anticiper. Chiffres ci-dessus avec cette version : 25,8 % de lignes positives ; détails dans `VC-91(VC-41)_malika_entrainement_modele.md`.
 
 Ce léger déséquilibre reste à prendre en compte dans VC-91 (par exemple `class_weight="balanced"` et une évaluation par rappel / précision plutôt que par exactitude).
 

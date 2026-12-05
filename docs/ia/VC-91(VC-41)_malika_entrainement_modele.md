@@ -76,23 +76,34 @@ Ces facteurs permettent de donner des indications compréhensibles au technicien
 
 ## 7. Évaluation
 
-Les résultats du dernier entraînement sont documentés dans `EVALUATION.md`.
+Les résultats du dernier entraînement sont documentés dans `ai-service/EVALUATION.md`.
 
-Les performances obtenues sur le test sont :
+Performances sur la période de test (25 au 29 novembre, jamais vue pendant l'entraînement) :
 
-- Accuracy : 58,16 %
-- Précision : 30,15 %
-- Rappel : 38,29 %
-- F1-score : 33,74 %
-- ROC AUC : 0,445
+| Mesure | Premier entraînement | Après correction des données (05/12) |
+|---|---:|---:|
+| Accuracy | 58,16 % | **81,19 %** |
+| Précision (panne) | 30,15 % | **67,59 %** |
+| Rappel (panne) | 38,29 % | **59,22 %** |
+| F1-score | 33,74 % | **63,13 %** |
+| ROC AUC | 0,445 | **0,812** |
 
-Ces résultats restent perfectibles et doivent être discutés avec l'équipe, notamment concernant la qualité et la représentativité des données simulées.
+**Pourquoi le premier modèle ne marchait pas.** Dans le générateur (VC-89), une panne arrivait avec une probabilité fixe, quels que soient l'âge, la température, la tension ou l'entretien de la borne : aucun indicateur ne pouvait l'annoncer (chaque indicateur seul avait une ROC AUC entre 0,48 et 0,54, soit le hasard). Le modèle n'était pas en cause.
+
+**Correction.** Le générateur simule maintenant l'**usure** de chaque borne : elle augmente avec le temps (plus vite pour les bornes anciennes et pendant les charges) et revient presque à zéro à chaque réparation. Une borne usée chauffe davantage, a une tension plus instable et tombe plus souvent en panne ; en charge, elle finit par dépasser 65 °C et passe en panne `HighTemperature`, après plusieurs jours de hausse de température. Le script `entrainer.py` n'a pas été modifié (seule la sauvegarde est désormais compressée).
+
+Indicateurs les plus utiles (ROC AUC seul) : température maximale sur 1 h (0,76), température moyenne sur 24 h (0,74), tension moyenne sur 24 h (0,71, une tension basse annonce une panne), jours depuis la maintenance (0,65), âge (0,61).
+
+Le résultat est stable : ROC AUC 0,81 (seed 42), 0,83 (seed 7) et 0,87 (seed 123).
 
 ## 8. Exécution
 
 Depuis la racine du projet, avec l'environnement Python activé :
 
 ```powershell
+cd simulator
+python generer_historique.py --jours 30 --seed 42 --sortie data/dataset_vc89
+cd ..
 python ai-service/construire_dataset.py --entree simulator/data/dataset_vc89 --sortie ai-service/data/dataset_vc90.csv
 ```
 
@@ -104,13 +115,13 @@ python ai-service/entrainer.py
 
 Le script génère automatiquement :
 
-- `modele/modele_pannes.joblib`
-- `EVALUATION.md`
+- `ai-service/modele/modele_pannes.joblib` (compressé, environ 4 Mo)
+- `ai-service/EVALUATION.md`
+
+Le dossier `simulator/data/` doit être **vide** (ou absent) : le générateur refuse d'écraser un historique existant. Supprimer l'ancien dossier avant de régénérer.
 
 ## 9. Dépendances principales
 
 - Python
-- Pandas
-- Scikit-learn
-- Joblib
+- Pandas, NumPy, Scikit-learn et Joblib, aux versions fixées dans `ai-service/requirements.txt` : le serveur de l'API doit charger le modèle avec **la même version de scikit-learn** que celle utilisée pour l'entraîner.
 

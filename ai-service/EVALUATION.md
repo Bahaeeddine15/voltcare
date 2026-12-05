@@ -11,34 +11,34 @@ Les données sont séparées chronologiquement afin de préserver l'ordre tempor
 
 | Ensemble | Observations | Début | Fin |
 |---|---:|---|---|
-| Entraînement | 5670 | 2026-11-02 01:05:00+00:00 | 2026-11-17 18:05:00+00:00 |
-| Validation | 930 | 2026-11-18 19:05:00+00:00 | 2026-11-21 08:05:00+00:00 |
-| Test | 1305 | 2026-11-22 09:05:00+00:00 | 2026-11-25 23:05:00+00:00 |
+| Entraînement | 6675 | 2026-11-02 01:05:00+00:00 | 2026-11-20 13:05:00+00:00 |
+| Validation | 1155 | 2026-11-21 14:05:00+00:00 | 2026-11-24 18:05:00+00:00 |
+| Test | 1515 | 2026-11-25 19:05:00+00:00 | 2026-11-29 23:05:00+00:00 |
 
 ## 2. Comparaison sur validation
 
 | Modèle | Accuracy | Précision | Rappel | F1 | ROC AUC |
 |---|---:|---:|---:|---:|---:|
-| Random Forest | 0.6323 | 0.2634 | 0.1929 | 0.2227 | 0.3911 |
-| Logistic Regression | 0.2570 | 0.1091 | 0.2402 | 0.1501 | 0.2267 |
-| Extra Trees | 0.5667 | 0.1058 | 0.0787 | 0.0903 | 0.3496 |
+| Random Forest | 0.8242 | 0.7467 | 0.5411 | 0.6275 | 0.7624 |
+| Extra Trees | 0.8087 | 0.6766 | 0.5759 | 0.6222 | 0.7824 |
+| Logistic Regression | 0.7203 | 0.4919 | 0.6709 | 0.5676 | 0.7911 |
 
 ## 3. Résultats finaux sur le test
 
 - **Seuil de classification :** 0.5
-- **Accuracy :** 0.5816
-- **Précision :** 0.3015
-- **Rappel :** 0.3829
-- **F1-score :** 0.3374
-- **ROC AUC :** 0.4446
+- **Accuracy :** 0.8119
+- **Précision :** 0.6759
+- **Rappel :** 0.5922
+- **F1-score :** 0.6313
+- **ROC AUC :** 0.8116
 
 ### Matrice de confusion
 
 Ordre des classes : `Sans panne`, `Panne`.
 
 ```text
-[[620 322]
- [224 139]]
+[[986 117]
+ [168 244]]
 ```
 
 ### Rapport de classification
@@ -46,12 +46,12 @@ Ordre des classes : `Sans panne`, `Panne`.
 ```text
               precision    recall  f1-score   support
 
-  Sans panne       0.73      0.66      0.69       942
-       Panne       0.30      0.38      0.34       363
+  Sans panne       0.85      0.89      0.87      1103
+       Panne       0.68      0.59      0.63       412
 
-    accuracy                           0.58      1305
-   macro avg       0.52      0.52      0.52      1305
-weighted avg       0.61      0.58      0.60      1305
+    accuracy                           0.81      1515
+   macro avg       0.77      0.74      0.75      1515
+weighted avg       0.81      0.81      0.81      1515
 
 ```
 

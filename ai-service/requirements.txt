@@ -28,6 +28,8 @@ typing_extensions==4.16.0
 uvicorn==0.54.0
 watchfiles==1.3.0
 websockets==16.1.1
-pandas
-joblib
-scikit-learn
+numpy==2.5.5
+pandas==3.1.2
+joblib==1.6.0
+# Même version pour entraîner et pour charger le modèle dans l'API.
+scikit-learn==1.9.1

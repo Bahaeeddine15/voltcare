@@ -155,6 +155,11 @@ class ModeleMesures:
         self._en_charge = False
         self._surchauffe_c = 0.0
 
+        # Effets de l'usure (générateur d'historique VC-89/VC-91 uniquement) :
+        # nuls par défaut, le simulateur temps réel n'est donc pas modifié.
+        self._degradation_c = 0.0
+        self._instabilite_v = 0.0
+
         # Au repos, la température d'équilibre est l'ambiant + vieillissement.
         self._temperature_c = T_AMBIANT_C + self._vieillissement_c
 
@@ -202,6 +207,24 @@ class ModeleMesures:
         self._surchauffe_c = 0.0
 
     # --------------------------------------------------------
+    # Usure (utilisée par le générateur d'historique)
+    # --------------------------------------------------------
+
+    def regler_usure(self, degradation_c: float, instabilite_v: float) -> None:
+        """Applique les signes avant-coureurs d'une panne.
+
+        `degradation_c` : supplément de température d'équilibre (°C), qui monte
+        progressivement avec l'usure ; `instabilite_v` : dispersion et baisse
+        supplémentaires de la tension (V). Mettre 0 et 0 pour une borne saine.
+        """
+        self._degradation_c = _valider_nombre(
+            degradation_c, "degradation_c", positif_strict=False
+        )
+        self._instabilite_v = _valider_nombre(
+            instabilite_v, "instabilite_v", positif_strict=False
+        )
+
+    # --------------------------------------------------------
     # Avance du temps (déterministe)
     # --------------------------------------------------------
 
@@ -220,7 +243,10 @@ class ModeleMesures:
 
         tension_v = round(
             _borner(
-                self._rng.gauss(TENSION_NOMINALE_V, TENSION_SIGMA_V),
+                self._rng.gauss(
+                    TENSION_NOMINALE_V - 0.5 * self._instabilite_v,
+                    TENSION_SIGMA_V + self._instabilite_v,
+                ),
                 TENSION_MIN_V,
                 TENSION_MAX_V,
             ),
@@ -253,6 +279,7 @@ class ModeleMesures:
             + K_ECHAUFFEMENT_C * ratio_charge
             + self._vieillissement_c
             + self._surchauffe_c
+            + self._degradation_c
         )
         alpha = 1.0 - math.exp(-dt_s / TAU_THERMIQUE_S)
         self._temperature_c += (t_eq - self._temperature_c) * alpha
