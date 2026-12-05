@@ -179,6 +179,32 @@ def preparer_evenements(evenements: dict):
     return dates_evenements, dates_pannes
 
 
+def construire_tickets_simules(evenements):
+    """Emule des Case sur l'historique VC-89 : Faulted cree, Available cloture.
+
+    Hypothese de simulation, PAS une equivalence certifiee avec les Case reels.
+    Les statuts successifs Faulted ne creent pas plusieurs tickets.
+    """
+    par_borne = {}
+    for code, liste in evenements.items():
+        tickets = []
+        ouvert = None
+        for evenement in sorted(liste, key=lambda e: e["_date"]):
+            if evenement["type"] != "status":
+                continue
+            statut = evenement["statut"]
+            if statut == "Faulted" and ouvert is None:
+                ouvert = {"code_borne": code, "type": "Panne",
+                          "date_creation": evenement["horodatage"],
+                          "date_cloture": None}
+                tickets.append(ouvert)
+            elif statut == "Available" and ouvert is not None:
+                ouvert["date_cloture"] = evenement["horodatage"]
+                ouvert = None
+        par_borne[code] = tickets
+    return par_borne
+
+
 def construire(agregats, evenements, mises_en_service,
                dernier_evenement: datetime, destination: Path) -> None:
     mesures_par_borne = defaultdict(list)
@@ -188,6 +214,7 @@ def construire(agregats, evenements, mises_en_service,
         mesures.sort(key=lambda entree: entree[0])
 
     dates_evenements, dates_pannes = preparer_evenements(evenements)
+    tickets_par_borne = construire_tickets_simules(evenements)
     destination.parent.mkdir(parents=True, exist_ok=True)
     total = 0
     positifs = 0
@@ -203,6 +230,7 @@ def construire(agregats, evenements, mises_en_service,
                 raise ValueError(f"Date de mise en service absente pour {code}")
             mesures = mesures_par_borne[code]
             ev = evenements.get(code, [])
+            tickets = tickets_par_borne.get(code, [])
             instants_ev = dates_evenements.get(code, [])
             pannes = dates_pannes.get(code, [])
             nb_borne = 0
@@ -231,6 +259,7 @@ def construire(agregats, evenements, mises_en_service,
                         date_mise_en_service=mises_en_service[code],
                         mesures_horaires=mesures_horaires,
                         evenements=ev_passe,
+                        tickets=tickets,
                     )
                 except ValueError as erreur:
                     raise ValueError(

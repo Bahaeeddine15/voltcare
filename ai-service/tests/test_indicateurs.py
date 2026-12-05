@@ -69,12 +69,24 @@ def test_calcul_des_10_indicateurs():
         },
     ]
 
+    tickets = [
+
+        {"code_borne": "MRK-001", "type": "Panne",
+
+         "date_creation": "2026-11-10T10:00:00Z", "date_cloture": "2026-11-10T12:00:00Z"},
+
+        {"code_borne": "MRK-001", "type": "Panne",
+
+         "date_creation": "2026-11-20T11:00:00Z", "date_cloture": "2026-11-21T13:00:00Z"},
+
+    ]
+
     resultat = calculer_indicateurs(
         code_borne="MRK-001",
         date_calcul=date_calcul,
         date_mise_en_service="2026-06-01",
         mesures_horaires=mesures_horaires,
-        evenements=evenements,
+        evenements=evenements, tickets=tickets,
     )
 
     attendu = {
@@ -114,7 +126,6 @@ def test_indicateurs_depuis_json(cas):
         date_calcul=cas["date_calcul"],
         date_mise_en_service=cas["date_mise_en_service"],
         mesures_horaires=cas["mesures_horaires"],
-        evenements=cas["evenements"]
-    )
+        evenements=cas["evenements"], tickets=cas["tickets"],)
 
     assert resultat == cas["attendu"]

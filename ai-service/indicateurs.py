@@ -178,69 +178,52 @@ def calculer_energie_24h_kwh(
         )
 
     return round(difference_wh / 1000, 3)
-def calculer_pannes_et_maintenance(
-    code_borne,
-    date_calcul,
-    date_mise_en_service,
-    evenements
-):
-    """Calcule les pannes et réparations à partir des statuts simulés."""
+def calculer_pannes_et_maintenance(code_borne, date_calcul, date_mise_en_service, tickets):
+    """Indicateurs issus des tickets (equivalent logique des Case Salesforce).
 
+    Chaque ticket : code_borne, type (Panne / Maintenance préventive / ...),
+    date_creation (CreatedDate UTC), date_cloture (ClosedDate UTC ou None).
+
+    Seuls les tickets crees et les clotures survenues AU PLUS TARD a date_calcul
+    sont visibles. On compte les tickets Type=Panne crees dans (t-30j, t].
+    Toute derniere cloture de ticket sur la borne compte pour la maintenance,
+    comme defini par le contrat API IA §5.1.
+    """
     calcul = convertir_date_utc(date_calcul)
     debut_30j = calcul - timedelta(days=30)
-
-    # Sélection des événements de statut de la borne
-    statuts = sorted(
-        [
-            evenement
-            for evenement in evenements
-            if evenement.get("code_borne") == code_borne
-            and evenement.get("type") == "status"
-            and convertir_date_utc(evenement["horodatage"]) <= calcul
-        ],
-        key=lambda e: convertir_date_utc(e["horodatage"])
-    )
-
-    en_panne = False
     nb_pannes = 0
-    derniere_reparation = None
+    derniere_cloture = None
 
-    for evenement in statuts:
-        instant = convertir_date_utc(evenement["horodatage"])
-        statut = evenement.get("statut")
+    for ticket in tickets:
+        if ticket.get("code_borne") != code_borne:
+            continue
+        creation = convertir_date_utc(ticket["date_creation"])
+        if creation > calcul:
+            continue
+        if ticket.get("type") == "Panne" and debut_30j < creation <= calcul:
+            nb_pannes += 1
 
-        if statut == "Faulted" and not en_panne:
-            en_panne = True
+        cloture_brute = ticket.get("date_cloture")
+        if cloture_brute:
+            cloture = convertir_date_utc(cloture_brute)
+            if creation <= cloture <= calcul:
+                if derniere_cloture is None or cloture > derniere_cloture:
+                    derniere_cloture = cloture
 
-            if instant > debut_30j:
-                nb_pannes += 1
-
-        elif statut == "Available" and en_panne:
-            en_panne = False
-            derniere_reparation = instant
-
-    # Si aucune réparation : référence = date de mise en service
-    if derniere_reparation is not None:
-        date_reference = derniere_reparation.date()
-    else:
-        date_reference = date.fromisoformat(date_mise_en_service)
-
-    jours = (calcul.date() - date_reference).days
-
+    reference = (derniere_cloture.date() if derniere_cloture
+                 else date.fromisoformat(date_mise_en_service))
+    jours = (calcul.date() - reference).days
     if jours < 0:
-        raise ValueError("Date de maintenance ou de mise en service invalide.")
+        raise ValueError("Date de mise en service ou de clôture future")
+    return {"nb_pannes_30j": nb_pannes, "jours_depuis_maintenance": jours}
 
-    return {
-        "nb_pannes_30j": nb_pannes,
-        "jours_depuis_maintenance": jours
-    }
 def calculer_indicateurs(
     code_borne,
     date_calcul,
     date_mise_en_service,
     mesures_horaires,
     evenements
-):
+, tickets):
     """Calcule les 10 indicateurs IA pour une borne."""
 
     # Indicateurs calculés à partir des mesures horaires
@@ -251,12 +234,7 @@ def calculer_indicateurs(
     )
 
     # Pannes et maintenance
-    maintenance = calculer_pannes_et_maintenance(
-        code_borne,
-        date_calcul,
-        date_mise_en_service,
-        evenements
-    )
+    maintenance=calculer_pannes_et_maintenance(code_borne,date_calcul,date_mise_en_service,tickets)
 
     # Résultat conforme à la structure du contrat API IA
     return {
