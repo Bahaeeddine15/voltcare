@@ -90,3 +90,80 @@ python ai-service/entrainer.py
 
 Le dossier `simulator/data/dataset_vc89` doit être absent avant de régénérer.
 Redémarrer ensuite l'API pour charger le nouveau modèle.
+
+## Déploiement Azure App Service
+
+L'API est déployée sur Azure App Service Linux avec Python 3.13 :
+
+| Paramètre | Valeur |
+|---|---|
+| Application | `voltcare-ai-gi5` |
+| Groupe de ressources | `rg-voltcare-ai` |
+| Région | Belgium Central |
+| Plan | Basic B1 |
+| Always On | Activé |
+| URL de base | https://voltcare-ai-gi5-dthed0d8ambjdwa8.belgiumcentral-01.azurewebsites.net |
+
+Cette URL est la base à utiliser pour le Named Credential `VoltCare_IA`
+(ou la Remote Site Setting si elle est encore utilisée) au sprint 6. Le chemin
+de santé est `/v1/health` et le chemin de prédiction est `/v1/predict`.
+
+### Paramètres de l'App Service
+
+Dans **Configuration → Paramètres de l'application**, configurer `API_KEY`
+avec une clé générée pour l'environnement Azure. Ne jamais mettre cette clé
+dans Git, dans le ZIP de déploiement, dans une commande ou dans ce README.
+`SCM_DO_BUILD_DURING_DEPLOYMENT` doit être défini à `1` afin qu'Oryx installe
+les dépendances de `requirements.txt` pendant le déploiement.
+
+La commande de démarrage configurée dans **Configuration → Paramètres
+généraux** est :
+
+```text
+python startup.py
+```
+
+La version du modèle retournée par l'API est lue depuis l'artefact entraîné
+`modele/modele_pannes.joblib`. Un paramètre d'application `MODEL_VERSION`
+n'est pas nécessaire pour cette version du code.
+
+### Construire et déployer
+
+Prérequis : Azure CLI installée, accès à l'abonnement Azure for Students et
+connexion avec `az login`. Depuis PowerShell, exécuter :
+
+```powershell
+cd ai-service
+python .\make_deploy_zip.py
+az webapp deploy `
+  --resource-group rg-voltcare-ai `
+  --name voltcare-ai-gi5 `
+  --src-path ..\ai-service-deploy.zip `
+  --type zip
+```
+
+Le script crée `ai-service-deploy.zip` à la racine du dépôt. Il place
+`app/`, `modele/`, `requirements.txt` et `startup.py` directement à la racine
+de l'archive, sans inclure l'environnement virtuel ni les caches Python.
+Le déploiement ZIP utilise le build Oryx activé dans les paramètres de
+l'App Service.
+
+Après le déploiement, vérifier
+`https://voltcare-ai-gi5-dthed0d8ambjdwa8.belgiumcentral-01.azurewebsites.net/v1/health`.
+L'endpoint doit répondre HTTP 200 avec `statut: "ok"` et `modele_charge: true`.
+
+### Vérification Postman
+
+Importer `postman/VoltCare-IA.postman_collection.json`, puis sélectionner ou
+créer un environnement Postman avec les variables :
+
+| Variable | Valeur |
+|---|---|
+| `base_url` | `https://voltcare-ai-gi5-dthed0d8ambjdwa8.belgiumcentral-01.azurewebsites.net` |
+| `api_key` | La valeur de `API_KEY` définie dans les paramètres Azure |
+
+Exécuter les cinq requêtes de la collection : health (200), prédiction
+nominale (200), prédiction sans clé (401), corps invalide (422) et données
+insuffisantes (200, niveau `INDETERMINE`). Garder la clé dans les valeurs
+locales de Postman et ne pas exporter ni partager un environnement qui la
+contient.
