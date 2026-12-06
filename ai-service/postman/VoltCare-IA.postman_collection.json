@@ -1,0 +1,215 @@
+{
+  "info": {
+    "_postman_id": "ba31287c-a238-4a43-96c8-6815a81c64b1",
+    "name": "VoltCare IA",
+    "description": "Vérifications fonctionnelles de l'API IA VoltCare. Créer un environnement Postman avec base_url et api_key avant l'exécution.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://voltcare-ai-gi5-dthed0d8ambjdwa8.belgiumcentral-01.azurewebsites.net"
+    },
+    {
+      "key": "api_key",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/v1/health",
+          "host": ["{{base_url}}"],
+          "path": ["v1", "health"]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Service opérationnel', function () { pm.expect(pm.response.json().statut).to.eql('ok'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Prédiction nominale",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"date_calcul\": \"2026-12-04T10:00:00Z\",\n  \"bornes\": [\n    {\n      \"code_borne\": \"BORNE-001\",\n      \"age_mois\": 24,\n      \"temperature_moy_24h\": 35,\n      \"temperature_max_24h\": 55,\n      \"temperature_max_1h\": 65,\n      \"tension_moy_24h\": 230,\n      \"energie_24h_kwh\": 45,\n      \"nb_sessions_24h\": 12,\n      \"nb_pannes_30j\": 2,\n      \"jours_depuis_maintenance\": 60,\n      \"nb_mesures_24h\": 24\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/v1/predict",
+          "host": ["{{base_url}}"],
+          "path": ["v1", "predict"]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Résultat nominal', function () {",
+              "  const result = pm.response.json().resultats[0];",
+              "  pm.expect(result.code_borne).to.eql('BORNE-001');",
+              "  pm.expect(result.score_risque).to.be.a('number');",
+              "  pm.expect(result.niveau).to.be.oneOf(['FAIBLE', 'MOYEN', 'ELEVE']);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Prédiction sans clé - 401",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"date_calcul\": \"2026-12-04T10:00:00Z\",\n  \"bornes\": [\n    {\n      \"code_borne\": \"BORNE-001\",\n      \"age_mois\": 24,\n      \"temperature_moy_24h\": 35,\n      \"temperature_max_24h\": 55,\n      \"temperature_max_1h\": 65,\n      \"tension_moy_24h\": 230,\n      \"energie_24h_kwh\": 45,\n      \"nb_sessions_24h\": 12,\n      \"nb_pannes_30j\": 2,\n      \"jours_depuis_maintenance\": 60,\n      \"nb_mesures_24h\": 24\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/v1/predict",
+          "host": ["{{base_url}}"],
+          "path": ["v1", "predict"]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401', function () { pm.response.to.have.status(401); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Corps invalide - 422",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"date_calcul\": \"2026-12-04T10:00:00Z\",\n  \"bornes\": [\n    {\n      \"code_borne\": \"BORNE-001\",\n      \"age_mois\": 24,\n      \"temperature_moy_24h\": 35,\n      \"temperature_max_24h\": 55,\n      \"temperature_max_1h\": 65,\n      \"tension_moy_24h\": 230,\n      \"energie_24h_kwh\": 45,\n      \"nb_sessions_24h\": 12,\n      \"nb_pannes_30j\": 2,\n      \"jours_depuis_maintenance\": 60,\n      \"nb_mesures_24h\": 25\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/v1/predict",
+          "host": ["{{base_url}}"],
+          "path": ["v1", "predict"]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Données insuffisantes - INDETERMINE",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"date_calcul\": \"2026-12-04T10:00:00Z\",\n  \"bornes\": [\n    {\n      \"code_borne\": \"BORNE-001\",\n      \"age_mois\": 24,\n      \"temperature_moy_24h\": 35,\n      \"temperature_max_24h\": 55,\n      \"temperature_max_1h\": 65,\n      \"tension_moy_24h\": 230,\n      \"energie_24h_kwh\": 45,\n      \"nb_sessions_24h\": 12,\n      \"nb_pannes_30j\": 2,\n      \"jours_depuis_maintenance\": 60,\n      \"nb_mesures_24h\": 5\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/v1/predict",
+          "host": ["{{base_url}}"],
+          "path": ["v1", "predict"]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Résultat indéterminé', function () {",
+              "  const result = pm.response.json().resultats[0];",
+              "  pm.expect(result.score_risque).to.eql(null);",
+              "  pm.expect(result.niveau).to.eql('INDETERMINE');",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
