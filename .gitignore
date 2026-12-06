@@ -39,3 +39,6 @@ gateway/echecs/
 
 # Dataset IA généré (reproductible : voir docs/ia/VC-90)
 ai-service/data/
+
+# Environnement Python 3.12 du service IA
+ai-service/.venv312/
