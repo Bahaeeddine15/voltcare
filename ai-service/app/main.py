@@ -1,8 +1,10 @@
-
+﻿import logging
 import os
 import secrets
 from pathlib import Path
 
+import joblib
+import pandas as pd
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Depends
 
@@ -13,7 +15,11 @@ from app.schemas import (
     BorneResult,
 )
 
-# Charger le fichier .env
+# Configuration du journal
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Chargement du fichier .env
 ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 load_dotenv(ENV_PATH)
 
@@ -26,10 +32,94 @@ app = FastAPI(
     version="1.0.0",
 )
 
-MODEL_VERSION = os.getenv("MODEL_VERSION", "mock-1.0")
+# Chemin du modèle entraîné
+MODEL_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "modele"
+    / "modele_pannes.joblib"
+)
 
-# Faux modèle disponible pour les tests
-modele_charge = True
+# Variables du modèle
+artefact_modele = None
+modele = None
+FEATURES = []
+BASELINE = {}
+RISK_THRESHOLDS = {}
+POSITIVE_CLASS_INDEX = None
+
+MODEL_VERSION = "indisponible"
+modele_charge = False
+
+
+# Chargement du modèle au démarrage du service
+def charger_modele():
+    global artefact_modele
+    global modele
+    global FEATURES
+    global BASELINE
+    global RISK_THRESHOLDS
+    global POSITIVE_CLASS_INDEX
+    global MODEL_VERSION
+    global modele_charge
+
+    try:
+        artefact = joblib.load(MODEL_PATH)
+
+        if not isinstance(artefact, dict):
+            raise ValueError("Format d'artefact invalide")
+
+        modele_local = artefact["model"]
+        features_local = artefact["features"]
+        baseline_local = artefact["baseline"]
+        seuils_locaux = artefact["risk_thresholds"]
+        version_locale = artefact["version_modele"]
+
+        if not features_local or not isinstance(features_local, list):
+            raise ValueError("Liste de features invalide")
+
+        if not all(feature in baseline_local for feature in features_local):
+            raise ValueError("Baseline incomplète")
+
+        if "faible_max" not in seuils_locaux:
+            raise ValueError("Seuil faible manquant")
+
+        if "moyen_max" not in seuils_locaux:
+            raise ValueError("Seuil moyen manquant")
+
+        classes = list(modele_local.classes_)
+
+        if 1 not in classes:
+            raise ValueError("Classe positive 1 absente du modèle")
+
+        artefact_modele = artefact
+        modele = modele_local
+        FEATURES = features_local
+        BASELINE = baseline_local
+        RISK_THRESHOLDS = seuils_locaux
+        POSITIVE_CLASS_INDEX = classes.index(1)
+        MODEL_VERSION = version_locale
+        modele_charge = True
+
+        logger.info(
+            "Modèle chargé avec succès : %s",
+            MODEL_VERSION,
+        )
+
+    except Exception:
+        artefact_modele = None
+        modele = None
+        FEATURES = []
+        BASELINE = {}
+        RISK_THRESHOLDS = {}
+        POSITIVE_CLASS_INDEX = None
+        MODEL_VERSION = "indisponible"
+        modele_charge = False
+
+        logger.exception("Impossible de charger le modèle IA")
+
+
+# Chargement à l'import du module
+charger_modele()
 
 
 # Vérification de la clé API
@@ -49,46 +139,79 @@ def verifier_cle_api(
         )
 
 
-# Faux calcul de prédiction (temporaire)
+# Calcul des facteurs d'influence locale
+def calculer_facteurs(observation, probabilite_initiale):
+    influences = []
+
+    for feature in FEATURES:
+        observation_modifiee = observation.copy()
+        observation_modifiee[feature] = BASELINE[feature]
+
+        df_modifie = pd.DataFrame(
+            [observation_modifiee],
+            columns=FEATURES,
+        )
+
+        probabilite_modifiee = modele.predict_proba(
+            df_modifie
+        )[0, POSITIVE_CLASS_INDEX]
+
+        influence = abs(
+            probabilite_initiale - probabilite_modifiee
+        )
+
+        influences.append((feature, influence))
+
+    influences.sort(
+        key=lambda item: item[1],
+        reverse=True,
+    )
+
+    # On conserve les influences non nulles, comme à l'entraînement.
+    facteurs = [
+        feature
+        for feature, influence in influences[:3]
+        if influence > 0
+    ]
+
+    # Le schéma API exige au moins un facteur pour un score calculé.
+    # Si toutes les influences sont nulles, on retourne le facteur
+    # ayant la sensibilité la plus élevée (même si elle vaut zéro).
+    if not facteurs and influences:
+        facteurs = [influences[0][0]]
+
+    return facteurs
+
+
+# Prédiction avec le véritable modèle Random Forest
 def predire_risque(borne):
-    contributions = {
-        "temperature_max_1h": min(
-            max(0, (borne.temperature_max_1h - 60) * 1.5), 35
-        ),
-        "temperature_max_24h": min(
-            max(0, (borne.temperature_max_24h - 50) * 0.5), 20
-        ),
-        "nb_pannes_30j": min(borne.nb_pannes_30j * 8, 24),
-        "age_mois": borne.age_mois / 240 * 10,
-        "jours_depuis_maintenance": min(
-            borne.jours_depuis_maintenance / 30, 10
-        ),
-        "tension_moy_24h": min(
-            abs(borne.tension_moy_24h - 230) * 0.3, 10
-        ),
-    }
+    observation = borne.model_dump(exclude={"code_borne"})
 
-    score = min(100, round(sum(contributions.values())))
+    df = pd.DataFrame(
+        [observation],
+        columns=FEATURES,
+    )
 
-    if score < 40:
+    probabilite = modele.predict_proba(
+        df
+    )[0, POSITIVE_CLASS_INDEX]
+
+    score = max(
+        0,
+        min(100, round(probabilite * 100)),
+    )
+
+    if score <= RISK_THRESHOLDS["faible_max"]:
         niveau = "FAIBLE"
-    elif score <= 70:
+    elif score <= RISK_THRESHOLDS["moyen_max"]:
         niveau = "MOYEN"
     else:
         niveau = "ELEVE"
 
-    facteurs = [
-        nom
-        for nom, valeur in sorted(
-            contributions.items(),
-            key=lambda item: item[1],
-            reverse=True,
-        )
-        if valeur > 0
-    ][:3]
-
-    if not facteurs:
-        facteurs = ["age_mois"]
+    facteurs = calculer_facteurs(
+        observation,
+        probabilite,
+    )
 
     return BorneResult(
         code_borne=borne.code_borne,
@@ -118,29 +241,43 @@ def predict(
     request: PredictRequest,
     _: None = Depends(verifier_cle_api),
 ):
+    if not modele_charge:
+        raise HTTPException(
+            status_code=503,
+            detail="Modèle indisponible",
+        )
+
     resultats = []
 
-    for borne in request.bornes:
+    try:
+        for borne in request.bornes:
 
-        # Données insuffisantes : moins de 6 mesures
-        if borne.nb_mesures_24h < 6:
-            resultat = BorneResult(
-                code_borne=borne.code_borne,
-                score_risque=None,
-                niveau="INDETERMINE",
-                facteurs=[],
-                avertissement=(
-                    f"Données incomplètes : "
-                    f"{borne.nb_mesures_24h} mesures sur 24"
-                ),
-            )
+            # Données insuffisantes : moins de 6 mesures
+            if borne.nb_mesures_24h < 6:
+                resultat = BorneResult(
+                    code_borne=borne.code_borne,
+                    score_risque=None,
+                    niveau="INDETERMINE",
+                    facteurs=[],
+                    avertissement=(
+                        f"Données incomplètes : "
+                        f"{borne.nb_mesures_24h} mesures sur 24"
+                    ),
+                )
 
-        else:
-            resultat = predire_risque(borne)
+            else:
+                resultat = predire_risque(borne)
 
-        resultats.append(resultat)
+            resultats.append(resultat)
 
-    return PredictResponse(
-        version_modele=MODEL_VERSION,
-        resultats=resultats,
-    )
+        return PredictResponse(
+            version_modele=MODEL_VERSION,
+            resultats=resultats,
+        )
+
+    except Exception:
+        logger.exception("Erreur pendant la prédiction IA")
+        raise HTTPException(
+            status_code=500,
+            detail="Erreur interne",
+        )
