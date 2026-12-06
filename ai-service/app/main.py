@@ -86,6 +86,12 @@ def charger_modele():
         if "moyen_max" not in seuils_locaux:
             raise ValueError("Seuil moyen manquant")
 
+        # Une prédiction ne porte que sur quelques lignes : répartir les
+        # 300 arbres sur tous les cœurs (n_jobs=-1, réglage d'entraînement)
+        # coûte plus cher que le calcul lui-même. Un seul cœur suffit ici.
+        if hasattr(modele_local, "n_jobs"):
+            modele_local.set_params(n_jobs=1)
+
         classes = list(modele_local.classes_)
 
         if 1 not in classes:
@@ -140,27 +146,14 @@ def verifier_cle_api(
 
 
 # Calcul des facteurs d'influence locale
-def calculer_facteurs(observation, probabilite_initiale):
-    influences = []
-
-    for feature in FEATURES:
-        observation_modifiee = observation.copy()
-        observation_modifiee[feature] = BASELINE[feature]
-
-        df_modifie = pd.DataFrame(
-            [observation_modifiee],
-            columns=FEATURES,
-        )
-
-        probabilite_modifiee = modele.predict_proba(
-            df_modifie
-        )[0, POSITIVE_CLASS_INDEX]
-
-        influence = abs(
-            probabilite_initiale - probabilite_modifiee
-        )
-
-        influences.append((feature, influence))
+def calculer_facteurs(probabilite_initiale, probabilites_modifiees):
+    """Les 3 indicateurs dont le remplacement par la valeur de référence
+    fait le plus varier la probabilité (probabilites_modifiees[i] correspond
+    à FEATURES[i] remplacé par BASELINE)."""
+    influences = [
+        (feature, abs(probabilite_initiale - probabilite_modifiee))
+        for feature, probabilite_modifiee in zip(FEATURES, probabilites_modifiees)
+    ]
 
     influences.sort(
         key=lambda item: item[1],
@@ -184,18 +177,44 @@ def calculer_facteurs(observation, probabilite_initiale):
 
 
 # Prédiction avec le véritable modèle Random Forest
-def predire_risque(borne):
-    observation = borne.model_dump(exclude={"code_borne"})
+def predire_lot(bornes):
+    """Scores et facteurs de plusieurs bornes en UN SEUL appel au modèle.
 
-    df = pd.DataFrame(
-        [observation],
-        columns=FEATURES,
-    )
+    Pour chaque borne : sa ligne d'indicateurs, puis une copie par indicateur
+    remplacé par sa valeur de référence (calcul des facteurs). Un appel par
+    ligne coûtait ~50 ms ; un seul appel pour tout le lot reste sous 0,1 s.
+    """
+    if not bornes:
+        return []
 
-    probabilite = modele.predict_proba(
-        df
-    )[0, POSITIVE_CLASS_INDEX]
+    taille_bloc = len(FEATURES) + 1
+    lignes = []
+    for borne in bornes:
+        observation = borne.model_dump(exclude={"code_borne"})
+        lignes.append(observation)
+        for feature in FEATURES:
+            observation_modifiee = observation.copy()
+            observation_modifiee[feature] = BASELINE[feature]
+            lignes.append(observation_modifiee)
 
+    probabilites = modele.predict_proba(
+        pd.DataFrame(lignes, columns=FEATURES)
+    )[:, POSITIVE_CLASS_INDEX]
+
+    resultats = []
+    for i, borne in enumerate(bornes):
+        debut = i * taille_bloc
+        resultats.append(
+            construire_resultat(
+                borne,
+                probabilites[debut],
+                probabilites[debut + 1: debut + taille_bloc],
+            )
+        )
+    return resultats
+
+
+def construire_resultat(borne, probabilite, probabilites_modifiees):
     score = max(
         0,
         min(100, round(probabilite * 100)),
@@ -209,8 +228,8 @@ def predire_risque(borne):
         niveau = "ELEVE"
 
     facteurs = calculer_facteurs(
-        observation,
         probabilite,
+        probabilites_modifiees,
     )
 
     return BorneResult(
@@ -247,9 +266,14 @@ def predict(
             detail="Modèle indisponible",
         )
 
-    resultats = []
-
     try:
+        # Bornes évaluables : un seul appel au modèle pour toutes.
+        evaluables = [
+            borne for borne in request.bornes if borne.nb_mesures_24h >= 6
+        ]
+        scores = iter(predire_lot(evaluables))
+
+        resultats = []
         for borne in request.bornes:
 
             # Données insuffisantes : moins de 6 mesures
@@ -266,7 +290,7 @@ def predict(
                 )
 
             else:
-                resultat = predire_risque(borne)
+                resultat = next(scores)
 
             resultats.append(resultat)
 
