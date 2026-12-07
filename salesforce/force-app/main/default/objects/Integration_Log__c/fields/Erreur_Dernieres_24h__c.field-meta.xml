@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Erreur_Dernieres_24h__c</fullName>
+    <label>Erreur des dernières 24 h</label>
+    <description>Indique si le journal est une erreur créée au cours des 24 dernières heures.</description>
+    <type>Checkbox</type>
+    <formula>AND(
+        ISPICKVAL(Niveau__c, "ERREUR"),
+        CreatedDate &gt;= NOW() - 1
+    )</formula>
+</CustomField>

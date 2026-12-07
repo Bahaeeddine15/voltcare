@@ -1,6 +1,7 @@
 """Passerelle MQTT : valide, convertit et met en file les événements."""
 
 from __future__ import annotations
+from gateway.surveillance import SurveillanceBornes
 
 import json
 import logging
@@ -9,7 +10,7 @@ import sys
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from typing import Any
 
 import threading
@@ -69,7 +70,7 @@ class GatewayProcessor:
         self._recents = RecentMessageIds(capacite_dedoublons)
         self._sur_message_invalide = sur_message_invalide
         self._agregateur = AgregateurMesures(intervalle_agregation_minutes)
-
+        self._surveillance = SurveillanceBornes()
     def traiter(
         self, topic: str, payload: str | bytes
     ) -> dict[str, Any] | None:
@@ -90,6 +91,15 @@ class GatewayProcessor:
         if self._recents.contient(message_id):
             LOGGER.info("Message MQTT en double ignoré (message_id=%s).", message_id)
             return None
+        # VC-88 : chaque message valide est un signe de vie.
+        reprise = self._surveillance.enregistrer_message(
+        message["code_borne"],
+        type_message,
+         )
+
+        if reprise is not None:
+          self.file_evenements.put(reprise)
+          LOGGER.info("Borne %s de nouveau joignable.", message["code_borne"])
 
         if type_message == "meter":
             self._agregateur.ajouter(message)
@@ -125,6 +135,17 @@ class GatewayProcessor:
                 evenement["Nb_Mesures__c"],
             )
 
+        return evenements
+    def verifier_inactivite(self, maintenant=None):
+        """Détecte les bornes injoignables et prépare les événements Salesforce."""
+        evenements = self._surveillance.verifier_inactivite(maintenant)
+
+        for evenement in evenements:
+            self.file_evenements.put(evenement)
+            LOGGER.warning(
+            "Borne %s injoignable.",
+            evenement["Code_Borne__c"],
+        )
         return evenements
 
 
@@ -189,6 +210,20 @@ def main() -> None:
         )
     else:
         envoyeur = EnvoyeurLots(passerelle.file_evenements, client_sf)
+
+    def afficher_evenements_en_attente() -> None:
+        """Affiche tous les événements en mode sans Salesforce."""
+        if envoyeur is not None:
+            return
+
+        while True:
+            try:
+                evenement = passerelle.file_evenements.get_nowait()
+            except Empty:
+                break
+
+            print(json.dumps(evenement, ensure_ascii=False), flush=True)
+
     client.username_pw_set(utilisateur, mot_de_passe)
     client.reconnect_delay_set(min_delay=1, max_delay=120)
 
@@ -211,13 +246,11 @@ def main() -> None:
     def on_message(_client, _userdata, message) -> None:
         # Une erreur inattendue sur un message ne doit pas arrêter la boucle MQTT.
         try:
-            evenement = passerelle.traiter(message.topic, message.payload)
+            passerelle.traiter(message.topic, message.payload)
         except Exception:
             LOGGER.exception("Erreur inattendue sur le message du topic %s.", message.topic)
             return
-        if evenement is not None and envoyeur is None:
-            print(json.dumps(evenement, ensure_ascii=False), flush=True)
-            passerelle.file_evenements.get_nowait()  # affichage seul : ne pas accumuler
+        afficher_evenements_en_attente()
 
     client.on_connect = on_connect
     client.on_message = on_message
@@ -231,16 +264,18 @@ def main() -> None:
     def boucle_agregation() -> None:
         while not arret_agregation.wait(1):
             try:
-                evenements = passerelle.finaliser_periodes_terminees()
+                # VC-87 : finalisation des mesures horaires
+                passerelle.finaliser_periodes_terminees()
 
-                # In display-only mode, print and remove generated events.
-                if envoyeur is None:
-                    for evenement in evenements:
-                        print(json.dumps(evenement, ensure_ascii=False), flush=True)
-                        passerelle.file_evenements.get_nowait()
+                # VC-88 : détection après 3 minutes d'inactivité
+                passerelle.verifier_inactivite()
 
+                # Affichage si Salesforce n'est pas connecté
+                afficher_evenements_en_attente()
             except Exception:
-                LOGGER.exception("Erreur pendant la finalisation des agrégations.")
+                LOGGER.exception(
+                    "Erreur pendant l'agregation ou la surveillance."
+                )
 
     thread_agregation = threading.Thread(
         target=boucle_agregation,

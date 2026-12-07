@@ -1,0 +1,54 @@
+/**
+ * VC-88 — Journal centralise des integrations VoltCare.
+ * Utilisable par la passerelle, l'API IA et Telegram.
+ */
+public without sharing class JournalIntegration {
+
+    /**
+     * Prepare une entree de journal sans faire de DML.
+     */
+    public static Integration_Log__c creer(
+        String source,
+        String niveau,
+        String message,
+        String contenu,
+        String codeBorne,
+        String typeEvenement,
+        Integer codeHttp
+    ) {
+        return new Integration_Log__c(
+            Source__c = source,
+            Niveau__c = niveau,
+            Message__c = limiter(
+                String.isBlank(message) ? 'Message non renseigne' : message,
+                5000
+            ),
+            Contenu__c = limiter(contenu, 32768),
+            Code_Borne__c = limiter(codeBorne, 20),
+            Type_Evenement__c = limiter(typeEvenement, 30),
+            Code_HTTP__c = codeHttp
+        );
+    }
+
+    /**
+     * Enregistre les journaux en une seule operation DML.
+     * Un enregistrement invalide ne bloque pas les autres.
+     */
+    public static void enregistrer(
+        List<Integration_Log__c> journaux
+    ) {
+        if (journaux == null || journaux.isEmpty()) {
+            return;
+        }
+
+        Database.insert(journaux, false);
+    }
+
+    private static String limiter(String valeur, Integer longueur) {
+        if (valeur == null || valeur.length() <= longueur) {
+            return valeur;
+        }
+
+        return valeur.substring(0, longueur);
+    }
+}
