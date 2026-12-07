@@ -712,8 +712,11 @@ private class BorneEventHandlerTest {
         System.assertEquals(20, resultat[0].Code_borne__c.length());
     }
 
+    // VC-86 : SESSION_DEBUT / SESSION_FIN sont désormais traités (voir SessionsHandlerTest).
+    // Sans Transaction_Id, la clé de session ne peut être construite : l'événement est journalisé
+    // et aucune session n'est créée ; la borne n'est pas affectée par un événement de session.
     @IsTest
-    static void typesPrevusMaisHorsPerimetreSontIgnoresSansErreur() {
+    static void sessionsSansTransactionIdSontJournalisees() {
         TestDataFactory.creerBorne('MRK-001', idStation());
         List<Borne_Event__e> events = new List<Borne_Event__e>();
         for (String type : new List<String>{ 'SESSION_DEBUT', 'SESSION_FIN' }) {
@@ -724,10 +727,11 @@ private class BorneEventHandlerTest {
 
         BorneEventHandler.handle(events);
 
+        System.assertEquals(2, logs().size(), 'Chaque session sans Transaction_Id est journalisée');
+        System.assertEquals(0, [SELECT COUNT() FROM Session_Recharge__c]);
         Borne__c b = borne('MRK-001');
-        System.assertEquals('Disponible', b.Statut__c);
-        System.assertEquals(null, b.Date_Dernier_Contact__c, 'Hors périmètre : aucune mise à jour');
-        System.assertEquals(0, logs().size());
+        System.assertEquals('Disponible', b.Statut__c, 'Une session ne change pas le statut de la borne');
+        System.assertEquals(null, b.Date_Dernier_Contact__c, 'Une session ne touche pas le contact de la borne');
     }
 
     @IsTest

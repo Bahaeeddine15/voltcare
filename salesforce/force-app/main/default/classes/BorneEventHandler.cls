@@ -23,11 +23,8 @@ public without sharing class BorneEventHandler {
     public static final String TYPE_STATUT      = 'STATUT';
     public static final String TYPE_INJOIGNABLE = 'INJOIGNABLE';
     public static final String TYPE_JOIGNABLE   = 'JOIGNABLE';
-
-    // Prévus au contrat, traités par des tickets ultérieurs : ignorés sans erreur
-    private static final Set<String> TYPES_HORS_PERIMETRE = new Set<String>{
-        'SESSION_DEBUT', 'SESSION_FIN'
-    };
+    public static final String TYPE_SESSION_DEBUT = 'SESSION_DEBUT';
+    public static final String TYPE_SESSION_FIN   = 'SESSION_FIN';
 
     private static final String SOURCE          = 'PASSERELLE';
     private static final String NIVEAU_ERREUR   = 'ERREUR';
@@ -37,6 +34,16 @@ public without sharing class BorneEventHandler {
     private static final Integer MAX_CODE_BORNE = 20;           // Integration_Log__c.Code_borne__c
     private static final Integer MAX_TYPE       = 30;           // Integration_Log__c.Type_Evenement__c
     public static final String TYPE_MESURE_AGREGEE = 'MESURE_AGREGEE';
+
+    // Sessions de recharge (VC-86)
+    private static final String NIVEAU_INFO          = 'INFO';
+    private static final String SESSION_EN_COURS     = 'En cours';
+    private static final String SESSION_TERMINEE     = 'Terminée';
+    private static final String SESSION_INTERROMPUE  = 'Interrompue';
+    // Raisons d'arrêt OCPP classant la session « Interrompue » (dictionnaire §4)
+    private static final Set<String> RAISONS_INTERRUPTION = new Set<String>{
+        'EmergencyStop', 'PowerLoss', 'Other'
+    };
 
     // Table de conversion OCPP -> Statut__c (contrat §6.3)
     private static final Map<String, String> STATUTS = new Map<String, String>{
@@ -97,6 +104,7 @@ public without sharing class BorneEventHandler {
         List<EvenementTrie> bootEvents = new List<EvenementTrie>();
         List<EvenementTrie> etatEvents = new List<EvenementTrie>(); // STATUT, INJOIGNABLE, JOIGNABLE
         List<EvenementTrie> mesureEvents = new List<EvenementTrie>();
+        List<EvenementTrie> sessionEvents = new List<EvenementTrie>();
         Set<String> codesBornes   = new Set<String>();
         Set<String> codesStations = new Set<String>();
         List<Integration_Log__c> logs = new List<Integration_Log__c>();
@@ -114,8 +122,8 @@ public without sharing class BorneEventHandler {
                 etatEvents.add(t);
             } else if (type == TYPE_MESURE_AGREGEE) {
                 mesureEvents.add(t);
-            } else if (type != null && TYPES_HORS_PERIMETRE.contains(type)) {
-                continue; // hors périmètre VC-85 : ignoré volontairement
+            } else if (type == TYPE_SESSION_DEBUT || type == TYPE_SESSION_FIN) {
+                sessionEvents.add(t);
             } else {
                 logs.add(createLog(type, event.Code_Borne__c, 'Type d’événement inconnu : ' + type, event));
                 continue;
@@ -140,6 +148,9 @@ public without sharing class BorneEventHandler {
         //  MESURE_AGREGEE : création ou mise à jour des mesures
         if (!mesureEvents.isEmpty()) {
             traiterMesures(mesureEvents, bornesByCode, logs);
+        }
+        if (!sessionEvents.isEmpty()) {
+            traiterSessions(sessionEvents, bornesByCode, logs);
         }
         if (!etatEvents.isEmpty()) {
             Map<String, Borne__c> majParCode = new Map<String, Borne__c>();
@@ -465,22 +476,33 @@ public without sharing class BorneEventHandler {
         return String.join(textes, ' ');
     }
 
-   private static Integration_Log__c createLog(
-    String typeEvenement,
-    String codeBorne,
-    String message,
-    Borne_Event__e event
-) {
-    return JournalIntegration.creer(
-        'PASSERELLE',
-        'ERREUR',
-        message,
-        event == null ? null : JSON.serialize(event),
-        codeBorne,
-        typeEvenement,
-        null
-    );
-}
+    private static Integration_Log__c createLog(
+        String typeEvenement,
+        String codeBorne,
+        String message,
+        Borne_Event__e event
+    ) {
+        return createLog(NIVEAU_ERREUR, typeEvenement, codeBorne, message, event);
+    }
+
+    /** Surcharge avec niveau explicite (INFO pour les cas non bloquants, ex. badge inconnu). */
+    private static Integration_Log__c createLog(
+        String niveau,
+        String typeEvenement,
+        String codeBorne,
+        String message,
+        Borne_Event__e event
+    ) {
+        return JournalIntegration.creer(
+            SOURCE,
+            niveau,
+            message,
+            event == null ? null : JSON.serialize(event),
+            codeBorne,
+            typeEvenement,
+            null
+        );
+    }
 
     private static String tronquer(String valeur, Integer max) {
         if (valeur == null || valeur.length() <= max) {
@@ -572,6 +594,303 @@ public without sharing class BorneEventHandler {
                     messages(resultats[i].getErrors()),
                     sources[i]
                 ));
+            }
+        }
+    }
+
+
+    // ------------------------------------------------------------------
+    // SESSION_DEBUT / SESSION_FIN : sessions de recharge (VC-86)
+    //
+    // Upsert idempotent sur Cle_Session__c = {code borne}-{transaction}.
+    // Machine à états validée :
+    //   L0  DÉBUT seul              -> Statut « En cours », Date_Fin nulle
+    //   L1  FIN seule (provisoire)  -> Date_Fin renseignée MAIS Statut « En cours »
+    //                                  (début non confirmé) ; énergie/durée nulles ;
+    //                                  Date_Debut/Compteur_Debut = placeholders requis
+    //   L2  DÉBUT + FIN cohérents   -> Statut final + énergie/durée calculées
+    //   L3  DÉBUT + FIN incohérents -> Statut final, énergie nulle, compteurs bruts
+    //
+    // Marqueur L1 : Date_Fin__c != null && Statut__c == 'En cours'. Il NE dépend PAS
+    // de l'énergie (nulle aussi en L3) : la confirmation du début ne se déduit jamais
+    // de la seule présence d'une date ou d'un compteur, puisque L1 pose des placeholders.
+    //
+    // CONCESSION MÉTIER (validée) : en L1, le statut Salesforce reste « En cours »
+    // bien que Date_Fin__c soit renseignée, jusqu'à réception du vrai SESSION_DEBUT.
+    //
+    // Agrégats Borne__c.Nb_Sessions__c / Energie_Delivree_kWh__c : Roll-up Summary,
+    // JAMAIS écrits par Apex -> idempotents par construction (recalcul par la plateforme).
+    // ------------------------------------------------------------------
+    private static void traiterSessions(
+        List<EvenementTrie> events,
+        Map<String, Borne__c> bornesByCode,
+        List<Integration_Log__c> logs
+    ) {
+        // 1. Valider et regrouper par clé de session (événements déjà triés chronologiquement)
+        Map<String, List<EvenementTrie>> parCle = new Map<String, List<EvenementTrie>>();
+        Map<String, String> codeParCle = new Map<String, String>();
+        Set<String> badges = new Set<String>();
+
+        for (EvenementTrie t : events) {
+            Borne_Event__e e = t.event;
+            String type = e.Type__c;
+            String code = e.Code_Borne__c;
+
+            if (String.isBlank(code) || e.Transaction_Id__c == null) {
+                logs.add(createLog(type, code,
+                    'Code borne ou Transaction_Id manquant : clé de session impossible à construire.', e));
+                continue;
+            }
+            if (e.Horodatage__c == null) {
+                // Horodatage obligatoire (contrat §3.1). Sans lui, aucune date fiable pour
+                // Date_Debut__c / Date_Fin__c (requis) ni pour les placeholders provisoires.
+                logs.add(createLog(type, code, 'Horodatage manquant pour ' + type + '.', e));
+                continue;
+            }
+            if (!bornesByCode.containsKey(code)) {
+                logs.add(createLog(type, code, 'Borne inconnue pour l’événement ' + type + '.', e));
+                continue;
+            }
+            if (String.isBlank(e.Id_Tag__c)) {
+                logs.add(createLog(type, code, 'Id_Tag manquant (badge obligatoire) pour ' + type + '.', e));
+                continue;
+            }
+            if (type == TYPE_SESSION_DEBUT && e.Compteur_Debut_Wh__c == null) {
+                logs.add(createLog(type, code, 'Compteur_Debut_Wh manquant pour SESSION_DEBUT.', e));
+                continue;
+            }
+            if (type == TYPE_SESSION_FIN && e.Compteur_Fin_Wh__c == null) {
+                logs.add(createLog(type, code, 'Compteur_Fin_Wh manquant pour SESSION_FIN.', e));
+                continue;
+            }
+
+            String cle = code + '-' + String.valueOf(e.Transaction_Id__c.longValue());
+            if (!parCle.containsKey(cle)) {
+                parCle.put(cle, new List<EvenementTrie>());
+                codeParCle.put(cle, code);
+            }
+            parCle.get(cle).add(t);
+            badges.add(e.Id_Tag__c);
+        }
+
+        if (parCle.isEmpty()) {
+            return;
+        }
+
+        // 2. Charger l'existant (1 SOQL) et les contacts par badge (1 SOQL)
+        Map<String, Session_Recharge__c> existantes = new Map<String, Session_Recharge__c>();
+        for (Session_Recharge__c s : [
+            SELECT Id, Cle_Session__c, Statut__c, Date_Debut__c, Date_Fin__c,
+                   Compteur_Debut_Wh__c, Compteur_Fin_Wh__c, Energie_kWh__c,
+                   Duree_Minutes__c, Client__c, Id_Tag__c, Raison_Arret__c
+            FROM Session_Recharge__c
+            WHERE Cle_Session__c IN :parCle.keySet()
+        ]) {
+            existantes.put(s.Cle_Session__c, s);
+        }
+
+        Map<String, Id> contactParBadge = new Map<String, Id>();
+        for (Contact c : [SELECT Id, Badge_RFID__c FROM Contact WHERE Badge_RFID__c IN :badges]) {
+            contactParBadge.put(c.Badge_RFID__c, c.Id);
+        }
+
+        // 3. Fusionner les événements de chaque session et préparer l'upsert.
+        //    Les journaux liés à un enregistrement (INFO « session créée », erreurs de calcul)
+        //    sont préparés à part et n'émis qu'en cas de succès de l'upsert (voir étape 4).
+        List<Session_Recharge__c> aUpserter = new List<Session_Recharge__c>();
+        List<Borne_Event__e> sources = new List<Borne_Event__e>();
+        List<List<Integration_Log__c>> logsParRecord = new List<List<Integration_Log__c>>();
+
+        for (String cle : parCle.keySet()) {
+            Session_Recharge__c existante = existantes.get(cle);
+            Borne_Event__e derniere = null;
+            List<Integration_Log__c> logsRec = new List<Integration_Log__c>();
+
+            // État de départ (depuis l'existant éventuel)
+            Boolean debutConfirme  = aUnDebutConfirme(existante);
+            Boolean debutDansLot   = false;
+            Datetime dateDebut     = existante == null ? null : existante.Date_Debut__c;
+            Datetime dateFin       = existante == null ? null : existante.Date_Fin__c;
+            Decimal compteurDebut  = existante == null ? null : existante.Compteur_Debut_Wh__c;
+            Decimal compteurFin    = existante == null ? null : existante.Compteur_Fin_Wh__c;
+            String raison          = existante == null ? null : existante.Raison_Arret__c;
+            Decimal transactionId  = null;
+            String idTagDebut      = null;
+            Id clientDebut         = null;
+            String idTagFin        = null;
+
+            // Appliquer les événements dans l'ordre chronologique
+            for (EvenementTrie t : parCle.get(cle)) {
+                Borne_Event__e e = t.event;
+                derniere = e;
+                transactionId = e.Transaction_Id__c;
+                if (e.Type__c == TYPE_SESSION_DEBUT) {
+                    debutConfirme = true;
+                    debutDansLot = true;
+                    dateDebut = e.Horodatage__c;
+                    compteurDebut = e.Compteur_Debut_Wh__c;
+                    idTagDebut = e.Id_Tag__c;
+                    clientDebut = contactParBadge.get(e.Id_Tag__c);
+                } else { // SESSION_FIN
+                    dateFin = e.Horodatage__c;
+                    compteurFin = e.Compteur_Fin_Wh__c;
+                    raison = e.Raison_Arret__c;
+                    idTagFin = e.Id_Tag__c;
+                }
+            }
+
+            // Identité (Id_Tag + Client) : le DÉBUT réel fait AUTORITÉ ; le badge du FIN
+            // n'est qu'une valeur provisoire, utilisée tant que le DÉBUT est absent.
+            String idTag;
+            Id clientId;
+            if (debutDansLot) {
+                idTag = idTagDebut;
+                clientId = clientDebut;
+            } else if (debutConfirme) {
+                // DÉBUT reçu dans un batch précédent : identité figée, le FIN ne l'écrase pas
+                idTag = existante.Id_Tag__c;
+                clientId = existante.Client__c;
+            } else {
+                // Provisoire (L1) : badge du FIN (ou identité provisoire déjà stockée)
+                idTag = (idTagFin != null) ? idTagFin : (existante == null ? null : existante.Id_Tag__c);
+                clientId = contactParBadge.get(idTag);
+            }
+
+            Boolean finRecue = (dateFin != null);
+            String code = codeParCle.get(cle);
+
+            Session_Recharge__c rec = new Session_Recharge__c(Cle_Session__c = cle);
+            rec.Borne__c = bornesByCode.get(code).Id;
+            rec.Transaction_Id__c = transactionId;
+            rec.Id_Tag__c = idTag;
+            rec.Client__c = clientId;
+
+            // Champs de début (requis) : valeurs réelles si confirmées, sinon placeholders provisoires
+            if (debutConfirme) {
+                rec.Date_Debut__c = dateDebut;
+                rec.Compteur_Debut_Wh__c = compteurDebut;
+            } else {
+                rec.Date_Debut__c = dateFin;            // placeholder (corrigé par le vrai DÉBUT)
+                rec.Compteur_Debut_Wh__c = compteurFin; // placeholder (corrigé par le vrai DÉBUT)
+            }
+
+            if (finRecue) {
+                rec.Date_Fin__c = dateFin;
+                rec.Compteur_Fin_Wh__c = compteurFin;
+                rec.Raison_Arret__c = raison;
+            }
+
+            if (!finRecue) {
+                // L0 : session en charge
+                rec.Statut__c = SESSION_EN_COURS;
+            } else if (!debutConfirme) {
+                // L1 : provisoire, en attente du DÉBUT. Journalisé une seule fois (à la création).
+                rec.Statut__c = SESSION_EN_COURS;
+                if (existante == null) {
+                    logsRec.add(createLog(NIVEAU_INFO, TYPE_SESSION_FIN, code,
+                        'SESSION_FIN reçue avant SESSION_DEBUT : session créée en provisoire, '
+                        + 'statut « En cours » maintenu jusqu’à réception du début.', derniere));
+                }
+            } else {
+                // L2 / L3 : finalisation. Un DÉBUT tardif ne peut JAMAIS rouvrir (Date_Fin présent).
+                rec.Statut__c = statutFinalSession(raison);
+                calculerEnergieEtDuree(
+                    rec, existante, code, compteurDebut, compteurFin, dateDebut, dateFin, derniere, logsRec
+                );
+            }
+
+            // Badge inconnu : session enregistrée sans client, journal INFO (une fois, à la création)
+            if (clientId == null && existante == null) {
+                logsRec.add(createLog(NIVEAU_INFO, derniere.Type__c, code,
+                    'Badge inconnu (Id_Tag = ' + idTag + ') : session enregistrée sans client.', derniere));
+            }
+
+            aUpserter.add(rec);
+            sources.add(derniere);
+            logsParRecord.add(logsRec);
+        }
+
+        // 4. Upsert idempotent sur l'External ID : un événement rejoué ne crée pas de doublon.
+        //    En cas de succès, on émet les journaux préparés pour l'enregistrement (INFO, erreurs
+        //    de calcul) ; en cas d'échec, seule l'erreur DML est journalisée (pas de faux « créée »).
+        List<Database.UpsertResult> resultats = Database.upsert(
+            aUpserter, Session_Recharge__c.Fields.Cle_Session__c, false
+        );
+        for (Integer i = 0; i < resultats.size(); i++) {
+            if (resultats[i].isSuccess()) {
+                logs.addAll(logsParRecord[i]);
+            } else {
+                logs.add(createLog(
+                    sources[i].Type__c, sources[i].Code_Borne__c,
+                    messages(resultats[i].getErrors()), sources[i]
+                ));
+            }
+        }
+    }
+
+    /**
+     * Début confirmé = session existante qui n'est PAS en état provisoire (L1).
+     * L1 (FIN sans DÉBUT) : Date_Fin__c renseignée ET Statut__c encore « En cours ».
+     * Ce marqueur est indépendant de l'énergie (nulle aussi en L3).
+     */
+    private static Boolean aUnDebutConfirme(Session_Recharge__c s) {
+        if (s == null) {
+            return false;
+        }
+        Boolean provisoire = (s.Date_Fin__c != null && s.Statut__c == SESSION_EN_COURS);
+        return !provisoire;
+    }
+
+    /** « Interrompue » pour les raisons d'arrêt du dictionnaire §4, « Terminée » par défaut (contrat §6.2). */
+    private static String statutFinalSession(String raison) {
+        return (raison != null && RAISONS_INTERRUPTION.contains(raison))
+            ? SESSION_INTERROMPUE
+            : SESSION_TERMINEE;
+    }
+
+    /**
+     * Énergie = (compteur fin − début) / 1000 à 2 décimales ; durée = écart arrondi à la minute.
+     * Valeur incohérente (compteur final < initial, ou fin < début) : le champ concerné reste
+     * null, les données brutes sont conservées, et une erreur est journalisée UNIQUEMENT si
+     * l'incohérence n'est pas déjà enregistrée à l'identique (évite les doublons au rejeu).
+     */
+    private static void calculerEnergieEtDuree(
+        Session_Recharge__c rec, Session_Recharge__c existante, String code,
+        Decimal compteurDebut, Decimal compteurFin, Datetime dateDebut, Datetime dateFin,
+        Borne_Event__e source, List<Integration_Log__c> logs
+    ) {
+        // Énergie
+        if (compteurDebut != null && compteurFin != null) {
+            if (compteurFin >= compteurDebut) {
+                rec.Energie_kWh__c = ((compteurFin - compteurDebut) / 1000).setScale(2, System.RoundingMode.HALF_UP);
+            } else {
+                rec.Energie_kWh__c = null;
+                Boolean dejaJournalise = existante != null
+                    && existante.Energie_kWh__c == null
+                    && existante.Compteur_Fin_Wh__c == compteurFin
+                    && existante.Compteur_Debut_Wh__c == compteurDebut;
+                if (!dejaJournalise) {
+                    logs.add(createLog(TYPE_SESSION_FIN, code,
+                        'Compteur final (' + compteurFin + ') inférieur au compteur initial ('
+                        + compteurDebut + ') : énergie non calculée, compteurs bruts conservés.', source));
+                }
+            }
+        }
+
+        // Durée (arrondie à la minute la plus proche)
+        if (dateDebut != null && dateFin != null) {
+            if (dateFin >= dateDebut) {
+                rec.Duree_Minutes__c = Math.round((dateFin.getTime() - dateDebut.getTime()) / 60000.0);
+            } else {
+                rec.Duree_Minutes__c = null;
+                Boolean dejaJournalise = existante != null
+                    && existante.Duree_Minutes__c == null
+                    && existante.Date_Fin__c == dateFin
+                    && existante.Date_Debut__c == dateDebut;
+                if (!dejaJournalise) {
+                    logs.add(createLog(TYPE_SESSION_FIN, code,
+                        'Date de fin antérieure à la date de début : durée non calculée.', source));
+                }
             }
         }
     }

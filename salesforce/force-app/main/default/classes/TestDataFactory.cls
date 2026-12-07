@@ -55,15 +55,19 @@ public class TestDataFactory {
     // ------------------------------------------------------------------
 
     public static Station__c creerStation(String code, String ville, Id technicienId) {
+        // Adresse__c et Technicien__c sont facultatifs et inutiles aux scénarios testés.
+        // Ils ne sont pas renseignés par défaut pour éviter une écriture de champ non requise
+        // (contrôles CRUD/FLS en USER_MODE, API 67.0). Technicien__c reste supporté si fourni.
         Station__c station = new Station__c(
             Name = 'Station ' + code,
             Code_Station__c = code,
             Ville__c = ville,
-            Adresse__c = '1 rue du Test',
             Localisation__Latitude__s = 31.6295,
-            Localisation__Longitude__s = -7.9811,
-            Technicien__c = technicienId
+            Localisation__Longitude__s = -7.9811
         );
+        if (technicienId != null) {
+            station.Technicien__c = technicienId;
+        }
         insert station;
         return station;
     }
