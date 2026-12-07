@@ -164,6 +164,11 @@
         <field>Integration_Log__c.Message__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Integration_Log__c.Code_HTTP__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
 
     <!-- ===== FLS Contact (lecture seule : association par badge) ===== -->
     <fieldPermissions>

@@ -169,7 +169,7 @@ public without sharing class BorneEventHandler {
 
         // 5. Journal : un échec d'écriture du journal ne doit pas bloquer le reste
         if (!logs.isEmpty()) {
-            Database.insert(logs, false);
+            JournalIntegration.enregistrer(logs);
         }
     }
 
@@ -493,13 +493,14 @@ public without sharing class BorneEventHandler {
         String message,
         Borne_Event__e event
     ) {
-        return new Integration_Log__c(
-            Niveau__c = niveau,
-            Source__c = SOURCE,
-            Type_Evenement__c = tronquer(typeEvenement, MAX_TYPE),
-            Code_borne__c = tronquer(codeBorne, MAX_CODE_BORNE),
-            Message__c = tronquer(message, MAX_MESSAGE),
-            Contenu__c = event == null ? null : tronquer(JSON.serialize(event), MAX_CONTENU)
+        return JournalIntegration.creer(
+            SOURCE,
+            niveau,
+            message,
+            event == null ? null : JSON.serialize(event),
+            codeBorne,
+            typeEvenement,
+            null
         );
     }
 
