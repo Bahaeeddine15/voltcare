@@ -23,6 +23,7 @@ Fiches de réalisation des sous-tâches de la passerelle MQTT → Salesforce, da
 | `VC-84(VC-36)_bahae_connexion_salesforce.md` | Connexion Salesforce : OAuth Client Credentials, envoi par lots, essais, fichiers d'échec |
 | `VC-87(VC-38)_malika_agregation_passerelle.md` | Agrégation horaire des mesures dans la passerelle |
 | `VC-87(VC-38)_malika_mesures_purge_salesforce.md` | `Mesure_Borne__c` et purge planifiée côté Salesforce |
+| `VC-94(VC-36)_bahae_integration_bout_en_bout.md` | Intégration de bout en bout sur l'org de démo, passerelle dans les scripts de démarrage |
 
 ## IA (sprint 5)
 

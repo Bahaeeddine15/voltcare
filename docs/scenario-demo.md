@@ -1,4 +1,4 @@
-# VoltCare — Scénario de démonstration du simulateur
+# VoltCare — Scénario de démonstration (simulateur et Salesforce)
 
 ## 1. Objectif
 
@@ -12,10 +12,11 @@ La démonstration couvre :
 - La réparation manuelle de la borne.
 - La reprise de son fonctionnement.
 - L'arrêt propre de l'environnement.
+- Dans Salesforce (partie 3 bis) : bornes à jour en temps réel, panne « Hors service » en moins de 10 s, sessions, réparation, borne injoignable, mesures horaires et journal d'intégration.
 
 **Durée indicative : 5 à 7 minutes**, selon le temps nécessaire à l'apparition des événements.
 
-> Ce scénario valide la partie simulateur et MQTT. La création du ticket Salesforce, son affectation, la notification Telegram et la mise à jour du tableau de bord doivent être vérifiées séparément dans le test E2E-1.
+> La création automatique du ticket de panne, son affectation, la notification Telegram et le tableau de bord arrivent aux sprints 6 et 7 (test E2E-1 complet).
 
 ## 2. Préparation
 
@@ -42,6 +43,7 @@ Dans le terminal 1, depuis la racine du projet :
 
 Le script démarre automatiquement :
 - Mosquitto avec Docker Compose, s'il n'est pas déjà actif.
+- La passerelle MQTT → Salesforce, dans sa propre fenêtre (sauf avec `-SansPasserelle` ou sans `gateway/.env`).
 - Le serveur central CSMS.
 - Les 15 bornes simulées.
 
@@ -177,12 +179,15 @@ quitter
 - Les sessions actives sont clôturées.
 - Les bornes passent à `Unavailable`.
 - Les connexions des bornes sont arrêtées.
+- La passerelle envoie ses derniers événements puis s'arrête.
 - Le serveur CSMS s'arrête proprement.
 - Mosquitto est arrêté s'il a été démarré par le script.
 
 Le terminal affiche :
 
 ```text
+Envoi des derniers evenements a Salesforce...
+Passerelle arretee.
 Arret du serveur CSMS...
 CSMS arrete proprement.
 
@@ -191,6 +196,76 @@ Mosquitto est arrete.
 
 Demonstration terminee.
 ```
+
+## 3 bis. Partie Salesforce (VC-94) — de la borne à l'org de démo
+
+Cette partie montre la chaîne complète : **simulateur → Mosquitto → passerelle → Salesforce**. Elle se déroule en même temps que la partie 3, avec l'org de démo ouverte à côté.
+
+### Préparation supplémentaire
+
+- `gateway/.env` rempli avec les valeurs de l'**org de démo** (voir `gateway/README.md`), puis vérifié :
+
+  ```powershell
+  python gateway/main.py --verifier-salesforce
+  ```
+
+  Réponse attendue : `Connexion Salesforce OK : https://...`.
+- Trigger, handlers et purge déployés sur l'org de démo (`salesforce/README.md`).
+- Une seule personne envoie vers l'org de démo pendant la démonstration.
+- Dans le navigateur : l'application **VoltCare** ouverte sur la fiche de la borne **MRK-001**.
+
+Au lancement (`.\simulator\demarrer.ps1`), la passerelle démarre automatiquement **dans sa propre fenêtre** (étape `[3/5]`), avant les bornes. Pour lancer le simulateur sans Salesforce : `.\simulator\demarrer.ps1 -SansPasserelle`.
+
+### 0:30 — Les bornes apparaissent dans Salesforce
+
+**Fenêtre de la passerelle :** `Lot envoyé à Salesforce : 15 événement(s), 0 refusé(s)` (les 15 BOOT), puis les statuts.
+
+**Salesforce :** fiche MRK-001 → *Statut* « Disponible », *Statut OCPP* `Available`, *Joignable* coché, *Date dernier contact* à l'heure actuelle.
+
+### 2:00 — Panne → « Hors service » en quelques secondes
+
+Dans le terminal du simulateur :
+
+```text
+panne MRK-001 GroundFailure
+```
+
+> `GroundFailure` est immédiat. `panne MRK-001` (surchauffe) met environ 2 minutes à dépasser 65 °C : à réserver pour montrer la montée en température.
+
+**Salesforce (actualiser la fiche) :** *Statut* « Hors service », *Statut OCPP* `Faulted`, *Dernier code d'erreur* `GroundFailure`.
+
+**Mesurer le délai** (objectif contrat Platform Event §7 : moins de 10 s). Depuis `salesforce/` :
+
+```powershell
+sf data query --query "SELECT Code_Borne__c, Statut__c, Date_Dernier_Statut__c, LastModifiedDate FROM Borne__c WHERE Code_Borne__c = 'MRK-001'" --target-org voltcare-demo
+```
+
+Délai = `LastModifiedDate` (traitement dans Salesforce) − `Date_Dernier_Statut__c` (envoi par la borne). Répéter 3 fois (panne / réparation) et noter les résultats dans la partie 5.
+
+### 3:00 — Sessions de recharge
+
+Fiche MRK-001 → liste associée des **sessions** : une session « En cours » apparaît au démarrage d'une charge, puis « Terminée » avec l'énergie (kWh) et la durée. Une session coupée par la panne passe « Interrompue ».
+
+### 4:00 — Réparation
+
+```text
+reparer MRK-001
+```
+
+**Salesforce :** retour à « Disponible » / `Available`.
+
+### 5:00 — Borne injoignable (facultatif, 3 minutes)
+
+Arrêter une seule borne n'est pas possible depuis la console ; pour le montrer, arrêter le simulateur (`quitter`) sans arrêter la passerelle, attendre 3 minutes : les bornes passent *Joignable* = faux (leur statut ne change pas). Au redémarrage du simulateur, elles redeviennent joignables.
+
+### Mesures horaires et journal
+
+- **Mesures :** une `Mesure_Borne__c` par borne et par heure. Pour en voir pendant la démonstration, mettre `AGREGATION_INTERVALLE_MINUTES=1` dans `gateway/.env` **avant** le lancement, puis remettre `60` après.
+- **Journal :** onglet *Integration Logs* → vue « Erreurs des dernières 24 h ». Elle doit rester vide pendant une démonstration normale.
+
+### Score de risque IA (sprint 6)
+
+L'API de prédiction est déployée sur Azure (`ai-service/README.md`). Son appel horaire depuis Salesforce et l'affichage du score sur la borne arrivent au sprint 6 (VC-43) : en attendant, la montrer avec la collection Postman.
 
 ## 4. Vérification finale
 
@@ -222,10 +297,39 @@ Le scénario a été exécuté le 01/12/2026 sur Windows avec PowerShell.
 | Arrêt de Mosquitto | Réussi |
 | Vérification avec `docker compose ps` | Aucun conteneur actif |
 
-**Limite de validation :** ce test confirme le fonctionnement local du simulateur et de son flux MQTT. Il ne constitue pas à lui seul une validation complète du critère E2E-1 dans Salesforce.
+**Limite de validation :** ce test confirme le fonctionnement local du simulateur et de son flux MQTT.
+
+### Partie Salesforce (VC-94) — test du 07/12/2026 sur l'org de démo
+
+Exécuté sous Windows avec `.\simulator\demarrer.ps1`, passerelle connectée à l'org de démo.
+
+| Vérification | Résultat |
+|---|---|
+| Passerelle démarrée par `demarrer.ps1` (fenêtre séparée, avant les bornes) | Réussi |
+| Jeton Salesforce obtenu | Réussi |
+| 15 BOOT reçus dans Salesforce | Réussi (premier lot : 34 événements, 0 refusé) |
+| Messages gardés par Mosquitto pendant l'arrêt de la passerelle, livrés au démarrage | Observé (3 événements) |
+| Doublons MQTT ignorés | Observé (12 messages rejoués par les bornes) |
+| Panne `GroundFailure` → « Hors service » | Réussi |
+| Délai mesuré n° 1 / 2 / 3 (objectif < 10 s) | **1 s / 1 s / 2 s** |
+| Réparation → « Disponible » | Réussi |
+| Arrêt : derniers statuts reçus, passerelle arrêtée | Réussi |
+| Session « En cours » puis « Terminée » (kWh, durée) | Non testé |
+| Session « Interrompue » par une panne | Non vérifié dans Salesforce (4 sessions clôturées `Other` au démarrage) |
+| Borne injoignable après 3 min, puis joignable | Non testé |
+| `Mesure_Borne__c` créées (intervalle 1 min) | Non testé |
+| Vue « Erreurs des dernières 24 h » vide | Non vérifié |
+
+Délais mesurés avec `LastModifiedDate − Date_Dernier_Statut__c` sur `MRK-001` (horodatages à la seconde, soit environ 1 à 2 s) :
+
+| Essai | Action | `Date_Dernier_Statut__c` (borne) | `LastModifiedDate` (Salesforce) | Délai |
+|---|---|---|---|---|
+| 1 | `panne MRK-001 GroundFailure` | 23:30:51 | 23:30:52 | 1 s |
+| 2 | `reparer MRK-001` | 23:32:00 | 23:32:01 | 1 s |
+| 3 | `panne MRK-001 GroundFailure` | 23:32:30 | 23:32:32 | 2 s |
+
+Remarque : au démarrage, la fenêtre du CSMS affiche une trace `opening handshake failed` : elle vient de la vérification du port 9000 par le script (connexion ouverte puis fermée sans requête WebSocket) et est sans conséquence.
 
 ## 6. Remarque sur Linux et macOS
 
-Le script `simulator/demarrer.sh` a passé une vérification syntaxique avec Git Bash sous Windows.
-
-Son exécution complète sous Linux ou macOS reste à tester.
+Le script `simulator/demarrer.sh` a passé une vérification syntaxique avec Git Bash sous Windows. Le 07/12/2026, il a été exécuté de bout en bout sous Linux (avec la passerelle en mode affichage seul) : 15 BOOT et les statuts reçus par la passerelle, `MRK-001` en `Faulted` après `panne MRK-001 GroundFailure`, puis arrêt propre (passerelle, CSMS). Avec `demarrer.sh`, les journaux de la passerelle sont dans `gateway/passerelle.log` (`tail -f gateway/passerelle.log`).

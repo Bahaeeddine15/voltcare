@@ -1,7 +1,6 @@
 """Passerelle MQTT : valide, convertit et met en file les événements."""
 
 from __future__ import annotations
-from gateway.surveillance import SurveillanceBornes
 
 import json
 import logging
@@ -13,9 +12,8 @@ from pathlib import Path
 from queue import Empty, Queue
 from typing import Any
 
+import signal
 import threading
-
-from gateway.agregation import AgregateurMesures
 
 import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
@@ -24,10 +22,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+# Les imports du projet viennent APRÈS l'ajout de PROJECT_ROOT au chemin :
+# sinon `python gateway/main.py` échoue (No module named 'gateway'), même si
+# les tests (lancés par pytest depuis la racine) passent.
 from contracts.valider import MessageInvalide, valider_depuis_topic  # noqa: E402
+from gateway.agregation import AgregateurMesures  # noqa: E402
 from gateway.config import client_salesforce_depuis_env  # noqa: E402
 from gateway.conversion import convertir_evenement  # noqa: E402
 from gateway.salesforce import EnvoyeurLots  # noqa: E402
+from gateway.surveillance import SurveillanceBornes  # noqa: E402
 
 
 LOGGER = logging.getLogger(__name__)
@@ -156,6 +159,13 @@ def main() -> None:
     )
     load_dotenv(ENV_FILE)
     client_sf = client_salesforce_depuis_env()
+
+    # SIGTERM (arrêt par un script : kill, docker stop…) = Ctrl+C : la file
+    # restante est envoyée à Salesforce avant de quitter.
+    def arret_sur_signal(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, arret_sur_signal)
 
     if "--verifier-salesforce" in sys.argv:
         if client_sf is None:
