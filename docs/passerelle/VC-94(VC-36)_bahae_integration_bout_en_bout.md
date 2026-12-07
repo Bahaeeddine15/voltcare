@@ -48,7 +48,7 @@ La passerelle traite maintenant `SIGTERM` comme `Ctrl+C` : elle envoie ce qui re
   - **15 BOOT** et les statuts reçus par la passerelle ;
   - `panne MRK-001 GroundFailure` → statut `Faulted` reçu ;
   - `quitter` → les **14 `Unavailable`** finaux reçus (MRK-001 reste `Faulted`) avant l'arrêt de la passerelle, puis arrêt du CSMS.
-- `demarrer.ps1` : à valider sous Windows au premier lancement (pas de PowerShell dans l'environnement de test).
+- `demarrer.ps1` : validé sous Windows le 07/12/2026 sur l'org de démo (voir ci-dessous).
 
 ## Mesure du délai sur l'org de démo
 
@@ -60,17 +60,23 @@ sf data query --query "SELECT Code_Borne__c, Statut__c, Date_Dernier_Statut__c, 
 
 Délai = `LastModifiedDate` (traitement par le trigger) − `Date_Dernier_Statut__c` (horodatage envoyé par la borne).
 
-| Essai | Action | Délai mesuré |
-|---|---|---|
-| 1 | `panne MRK-001 GroundFailure` | |
-| 2 | `reparer MRK-001` | |
-| 3 | `panne MRK-001 GroundFailure` | |
+Résultats du 07/12/2026 (Windows, `demarrer.ps1`, org de démo) :
 
-Objectif : < 10 s pour chaque essai. Délai attendu : 2 à 4 s (envoi par lots toutes les 2 s + traitement du trigger).
+| Essai | Action | `Date_Dernier_Statut__c` (borne) | `LastModifiedDate` (Salesforce) | Délai mesuré |
+|---|---|---|---|---|
+| 1 | `panne MRK-001 GroundFailure` | 23:30:51 | 23:30:52 | **1 s** |
+| 2 | `reparer MRK-001` | 23:32:00 | 23:32:01 | **1 s** |
+| 3 | `panne MRK-001 GroundFailure` | 23:32:30 | 23:32:32 | **2 s** |
 
-## Vérifications sur l'org de démo (à remplir)
+**Objectif atteint** : < 10 s à chaque essai (environ 1 à 2 s ; horodatages à la seconde).
 
-Reprendre le tableau « Partie Salesforce (VC-94) » de `docs/scenario-demo.md` §5.
+## Vérifications sur l'org de démo
+
+Détail dans `docs/scenario-demo.md` §5 (« Partie Salesforce (VC-94) »).
+
+- **Validé :** passerelle lancée par `demarrer.ps1` dans sa propre fenêtre, jeton obtenu, 15 BOOT reçus (34 événements, 0 refusé), messages gardés par Mosquitto livrés au démarrage, doublons ignorés, panne → « Hors service », réparation → « Disponible », arrêt propre.
+- **`demarrer.ps1` validé sous Windows** (il n'avait été vérifié que sous Linux avec `demarrer.sh`).
+- **Pas encore testé sur l'org :** sessions (« Terminée » avec kWh et durée, « Interrompue »), borne injoignable puis joignable, `Mesure_Borne__c`, vue « Erreurs des dernières 24 h ». À vérifier lors de la répétition de la démonstration.
 
 ## Pour la suite (sprint 6)
 

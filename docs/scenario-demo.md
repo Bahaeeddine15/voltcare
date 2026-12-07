@@ -299,21 +299,36 @@ Le scénario a été exécuté le 01/12/2026 sur Windows avec PowerShell.
 
 **Limite de validation :** ce test confirme le fonctionnement local du simulateur et de son flux MQTT.
 
-### Partie Salesforce (VC-94) — à remplir lors du test sur l'org de démo
+### Partie Salesforce (VC-94) — test du 07/12/2026 sur l'org de démo
+
+Exécuté sous Windows avec `.\simulator\demarrer.ps1`, passerelle connectée à l'org de démo.
 
 | Vérification | Résultat |
 |---|---|
-| Passerelle démarrée par `demarrer.ps1` (fenêtre séparée) | |
-| 15 BOOT reçus dans Salesforce | |
-| Panne `GroundFailure` → « Hors service » | |
-| Délai mesuré n° 1 / 2 / 3 (objectif < 10 s) | |
-| Session « En cours » puis « Terminée » (kWh, durée) | |
-| Session « Interrompue » par une panne | |
-| Réparation → « Disponible » | |
-| Borne injoignable après 3 min, puis joignable | |
-| `Mesure_Borne__c` créées (intervalle 1 min) | |
-| Vue « Erreurs des dernières 24 h » vide | |
-| Arrêt : derniers statuts reçus, passerelle arrêtée | |
+| Passerelle démarrée par `demarrer.ps1` (fenêtre séparée, avant les bornes) | Réussi |
+| Jeton Salesforce obtenu | Réussi |
+| 15 BOOT reçus dans Salesforce | Réussi (premier lot : 34 événements, 0 refusé) |
+| Messages gardés par Mosquitto pendant l'arrêt de la passerelle, livrés au démarrage | Observé (3 événements) |
+| Doublons MQTT ignorés | Observé (12 messages rejoués par les bornes) |
+| Panne `GroundFailure` → « Hors service » | Réussi |
+| Délai mesuré n° 1 / 2 / 3 (objectif < 10 s) | **1 s / 1 s / 2 s** |
+| Réparation → « Disponible » | Réussi |
+| Arrêt : derniers statuts reçus, passerelle arrêtée | Réussi |
+| Session « En cours » puis « Terminée » (kWh, durée) | Non testé |
+| Session « Interrompue » par une panne | Non vérifié dans Salesforce (4 sessions clôturées `Other` au démarrage) |
+| Borne injoignable après 3 min, puis joignable | Non testé |
+| `Mesure_Borne__c` créées (intervalle 1 min) | Non testé |
+| Vue « Erreurs des dernières 24 h » vide | Non vérifié |
+
+Délais mesurés avec `LastModifiedDate − Date_Dernier_Statut__c` sur `MRK-001` (horodatages à la seconde, soit environ 1 à 2 s) :
+
+| Essai | Action | `Date_Dernier_Statut__c` (borne) | `LastModifiedDate` (Salesforce) | Délai |
+|---|---|---|---|---|
+| 1 | `panne MRK-001 GroundFailure` | 23:30:51 | 23:30:52 | 1 s |
+| 2 | `reparer MRK-001` | 23:32:00 | 23:32:01 | 1 s |
+| 3 | `panne MRK-001 GroundFailure` | 23:32:30 | 23:32:32 | 2 s |
+
+Remarque : au démarrage, la fenêtre du CSMS affiche une trace `opening handshake failed` : elle vient de la vérification du port 9000 par le script (connexion ouverte puis fermée sans requête WebSocket) et est sans conséquence.
 
 ## 6. Remarque sur Linux et macOS
 
