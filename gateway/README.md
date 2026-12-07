@@ -68,7 +68,7 @@ Noter le nom d'utilisateur affiché à la fin (`passerelle.voltcare.<id org>@exa
 Enregistrer, puis onglet **Policies** → *Edit* → *OAuth Policies* :
 
 - cocher **Enable Client Credentials Flow** ;
-- **Run As (Username)** : l'utilisateur créé à l'étape 2.
+- **Run As (Username)** : l'utilisateur créé à l'étape 2, **en minuscules** (Salesforce enregistre le nom en minuscules et refuse sinon l'enregistrement).
 
 Enregistrer. Onglet **Settings** → *OAuth Settings* → **Consumer Key and
 Secret** (code de vérification envoyé par e-mail) : copier la clé et le secret.
@@ -98,6 +98,37 @@ Réponse attendue : `Connexion Salesforce OK : https://...`. Une erreur
 
 Chaque membre de l'équipe peut utiliser la même app : l'intégrateur lui transmet
 la clé et le secret **en privé** (jamais dans le dépôt ni dans le groupe).
+
+## Qui utilise quelles valeurs ?
+
+`SF_DOMAINE`, `SF_CLIENT_ID` et `SF_CLIENT_SECRET` appartiennent à **une org**, pas à une personne :
+
+| Objectif | Valeurs dans `gateway/.env` |
+|---|---|
+| Envoyer vers **l'org de démo** | Les trois valeurs de l'app « VoltCare Passerelle » de l'org de démo, transmises **en privé** par l'intégrateur. Aucune configuration Salesforce à faire. **Une seule personne à la fois** envoie vers l'org de démo (les 15 bornes sont les mêmes enregistrements pour tout le monde). |
+| Envoyer vers **sa propre org** | Ses propres valeurs : suivre la *Mise en place Salesforce* ci-dessus dans son org. |
+| **Développer** sans Salesforce | Laisser les trois vides : mode affichage seul. |
+
+Pour retirer l'accès à quelqu'un : régénérer le secret de l'app (*Settings → OAuth Settings → Consumer Key and Secret*) et ne transmettre le nouveau qu'aux bonnes personnes.
+
+## Lancement avec le simulateur
+
+`simulator/demarrer.ps1` (Windows) et `simulator/demarrer.sh` démarrent la passerelle automatiquement, avant les bornes, si `gateway/.env` existe :
+
+- Windows : la passerelle s'ouvre **dans sa propre fenêtre** ;
+- Linux / macOS : journaux dans `gateway/passerelle.log` (`tail -f gateway/passerelle.log`) ;
+- `-SansPasserelle` / `--sans-passerelle` : simulateur seul.
+
+À l'arrêt (`quitter`), le script attend 3 s pour que les derniers statuts partent, puis arrête la passerelle. Arrêter la passerelle avec `Ctrl+C` ou `SIGTERM` envoie aussi ce qui reste dans sa file.
+
+## Problèmes fréquents
+
+| Erreur | Cause et solution |
+|---|---|
+| « Enter a valid execution user for the OAuth client credentials flow » en enregistrant l'app | Le *Run As* contient des majuscules : le saisir **en minuscules**, tel que renvoyé par `sf data query --query "SELECT Username FROM User WHERE Alias = 'passvc'"`. |
+| `invalid_client` / `invalid_grant` au `--verifier-salesforce` | Clé ou secret erronés, *Run As* manquant, ou app pas encore active (attendre 2 à 5 min). |
+| `ModuleNotFoundError: No module named 'requests'` | `python -m pip install -r gateway/requirements.txt` |
+| `does not contain a valid Salesforce DX project` | Lancer les commandes `sf` depuis `salesforce/`. |
 
 ## Configuration et lancement
 

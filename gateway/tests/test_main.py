@@ -114,3 +114,27 @@ def test_meter_doublon_n_est_compte_qu_une_fois(exemples_contrat):
 
     assert len(evenements) == 1
     assert evenements[0]["Nb_Mesures__c"] == 1
+
+
+def test_main_se_lance_en_script_depuis_n_importe_quel_dossier(tmp_path):
+    """`python gateway/main.py` doit démarrer, pas seulement s'importer sous pytest.
+
+    Régression : des imports `from gateway...` placés avant l'ajout de la racine
+    au chemin faisaient échouer le script (No module named 'gateway') alors que
+    tous les tests passaient.
+    """
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "main.py"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SF_")}
+    env.pop("PYTHONPATH", None)
+    resultat = subprocess.run(
+        [sys.executable, str(script), "--verifier-salesforce"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60,
+    )
+    sortie = resultat.stdout + resultat.stderr
+    assert "ModuleNotFoundError" not in sortie, sortie
+    assert "Traceback" not in sortie or "Configuration Salesforce" in sortie, sortie

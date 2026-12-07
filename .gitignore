@@ -42,3 +42,6 @@ ai-service/data/
 
 # Environnement Python 3.12 du service IA
 ai-service/.venv312/
+
+# Journal de la passerelle lancée par simulator/demarrer.sh
+gateway/passerelle.log

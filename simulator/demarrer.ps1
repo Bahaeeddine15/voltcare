@@ -1,4 +1,10 @@
 ﻿
+# Usage : .\simulator\demarrer.ps1                  (simulateur + passerelle)
+#         .\simulator\demarrer.ps1 -SansPasserelle  (simulateur seul, sans Salesforce)
+param(
+    [switch]$SansPasserelle
+)
+
 $ErrorActionPreference = "Stop"
 
 # Chemins du projet
@@ -8,6 +14,7 @@ $Python = Join-Path $SimulatorDir ".venv\Scripts\python.exe"
 
 # Variables de suivi
 $Csms = $null
+$Passerelle = $null
 $DockerDemarre = $false
 $LocationPushed = $false
 
@@ -15,7 +22,7 @@ Write-Host "=== VoltCare - Demarrage de la demonstration ===" -ForegroundColor C
 
 try {
     # 1. Verifier l'environnement Python
-    Write-Host "`n[1/4] Verification de Python..."
+    Write-Host "`n[1/5] Verification de Python..."
 
     if (-not (Test-Path $Python)) {
         throw "Python introuvable : $Python. Verifie que le venv existe."
@@ -32,7 +39,7 @@ try {
     $env:PROBA_PANNE = "0.0"
 
     # 3. Demarrer Mosquitto
-    Write-Host "`n[2/4] Demarrage de Mosquitto..."
+    Write-Host "`n[2/5] Demarrage de Mosquitto..."
 
     Push-Location $ProjectRoot
     $LocationPushed = $true
@@ -53,8 +60,49 @@ try {
 
     Write-Host "Mosquitto est demarre." -ForegroundColor Green
 
+    # 3. Demarrer la passerelle MQTT -> Salesforce (VC-94)
+    # Elle demarre AVANT les bornes pour recevoir leurs BootNotifications.
+    # Elle s'ouvre dans sa propre fenetre : ses journaux montrent les lots
+    # envoyes a Salesforce pendant la demonstration.
+    Write-Host "`n[3/5] Demarrage de la passerelle MQTT -> Salesforce..."
+
+    if ($SansPasserelle) {
+        Write-Host "Passerelle ignoree (-SansPasserelle)." -ForegroundColor Yellow
+    }
+    elseif (-not (Test-Path (Join-Path $ProjectRoot "gateway\.env"))) {
+        Write-Warning "gateway\.env introuvable : passerelle non demarree. Copier gateway\.env.example vers gateway\.env (voir gateway\README.md)."
+    }
+    else {
+        # Sous Windows PowerShell 5.1, avec ErrorActionPreference = Stop, la
+        # sortie d'erreur d'un programme externe peut interrompre le script :
+        # on verifie donc les dependances en mode Continue.
+        $AnciennePreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $Python -c "import requests, dotenv, paho.mqtt, jsonschema" 2>&1 | Out-Null
+        $DependancesOk = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = $AnciennePreference
+
+        if (-not $DependancesOk) {
+            throw "Dependances de la passerelle manquantes. Lancer : $Python -m pip install -r gateway\requirements.txt"
+        }
+
+        $Passerelle = Start-Process `
+            -FilePath $Python `
+            -ArgumentList "gateway\main.py" `
+            -WorkingDirectory $ProjectRoot `
+            -PassThru
+
+        Start-Sleep -Seconds 3
+        $Passerelle.Refresh()
+        if ($Passerelle.HasExited) {
+            throw "La passerelle s'est arretee au demarrage (code $($Passerelle.ExitCode)). La lancer a la main pour voir l'erreur : $Python gateway\main.py"
+        }
+
+        Write-Host "Passerelle demarree (fenetre separee)." -ForegroundColor Green
+    }
+
     # 4. Verifier la configuration du simulateur
-    Write-Host "`n[3/4] Verification de la configuration..."
+    Write-Host "`n[4/5] Verification de la configuration..."
 
     Push-Location $SimulatorDir
     try {
@@ -67,7 +115,7 @@ try {
         Write-Host "Configuration valide." -ForegroundColor Green
 
         # 5. Demarrer le serveur central CSMS
-        Write-Host "`n[4/4] Demarrage du serveur central (CSMS)..."
+        Write-Host "`n[5/5] Demarrage du serveur central (CSMS)..."
 
         $Csms = Start-Process `
             -FilePath $Python `
@@ -135,6 +183,20 @@ finally {
     if ($LocationPushed) {
         Pop-Location
         $LocationPushed = $false
+    }
+
+    # Arreter la passerelle en premier, apres un court delai : les derniers
+    # statuts des bornes (Unavailable) ont le temps de partir vers Salesforce
+    # (envoi par lots toutes les 2 s).
+    if ($null -ne $Passerelle) {
+        $Passerelle.Refresh()
+
+        if (-not $Passerelle.HasExited) {
+            Write-Host "Envoi des derniers evenements a Salesforce..."
+            Start-Sleep -Seconds 3
+            Stop-Process -Id $Passerelle.Id -ErrorAction SilentlyContinue
+            Write-Host "Passerelle arretee." -ForegroundColor Green
+        }
     }
     # Arreter proprement le CSMS via le port de controle
     if ($null -ne $Csms) {
