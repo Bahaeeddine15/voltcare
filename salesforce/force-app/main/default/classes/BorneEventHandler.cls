@@ -457,13 +457,19 @@ public without sharing class BorneEventHandler {
 
         for (Integer i = 0; i < resultats.size(); i++) {
             if (!resultats[i].isSuccess()) {
+
+                System.debug(LoggingLevel.ERROR,
+                    'ERREUR DML BORNE ' + codes[i] + ' : '
+                    + messages(resultats[i].getErrors())
+                );
+
                 Borne_Event__e source = sources.get(codes[i]);
                 logs.add(createLog(
-                    source == null ? null : source.Type__c,
-                    codes[i],
-                    messages(resultats[i].getErrors()),
-                    source
-                ));
+            source.Type__c,
+            codes[i],
+            messages(resultats[i].getErrors()),
+            source
+        ));
             }
         }
     }

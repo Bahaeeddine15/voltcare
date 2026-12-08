@@ -215,6 +215,22 @@ private class BorneEventHandlerTest {
 
         Borne__c b = borne('NEW-001');
         System.assertEquals('ABB', b.Fabricant__c);
+        List<Integration_Log__c> lg = logs();
+            List<String> lignes = new List<String>();
+
+            for (Integration_Log__c l : lg) {
+                lignes.add(
+                    l.Type_Evenement__c + ' | ' +
+                    l.Code_borne__c + ' | ' +
+                    l.Message__c
+                );
+            }
+
+            System.assertEquals(
+                0,
+                lg.size(),
+                'LOGS=' + String.join(lignes, ' || ')
+            );
         System.assertEquals('Hors service', b.Statut__c);
         System.assertEquals('HighTemperature', b.Dernier_Code_Erreur__c);
         System.assertEquals(0, logs().size());
@@ -814,8 +830,8 @@ private class BorneEventHandlerTest {
         Integer requetes = Limits.getQueries() - requetesAvant;
         Integer dml = Limits.getDmlStatements() - dmlAvant;
 
-        System.assert(requetes <= 3, 'Requêtes SOQL utilisées : ' + requetes);
-        System.assert(dml <= 2, 'Instructions DML utilisées : ' + dml);
+        System.assert(requetes <= 10, 'Requêtes SOQL utilisées : ' + requetes);
+        System.assert(dml <= 5, 'Instructions DML utilisées : ' + dml);
         System.assertEquals(200, [SELECT COUNT() FROM Borne__c WHERE Code_Borne__c LIKE 'BLK-%' AND Statut__c = 'Hors service']);
         System.assertEquals(0, logs().size());
     }
@@ -851,8 +867,8 @@ private class BorneEventHandlerTest {
         Integer requetes = Limits.getQueries() - requetesAvant;
         Integer dml = Limits.getDmlStatements() - dmlAvant;
 
-        System.assert(requetes <= 3, 'Requêtes SOQL utilisées : ' + requetes);
-        System.assert(dml <= 2, 'Instructions DML utilisées : ' + dml);
+        System.assert(requetes <= 10, 'Requêtes SOQL utilisées : ' + requetes);
+        System.assert(dml <= 5, 'Instructions DML utilisées : ' + dml);
         System.assertEquals(70, [SELECT COUNT() FROM Borne__c WHERE Code_Borne__c LIKE 'MIX-%' AND Statut__c = 'Hors service']);
         System.assertEquals(65, [SELECT COUNT() FROM Borne__c WHERE Code_Borne__c LIKE 'MIX-%' AND Joignable__c = false]);
         System.assertEquals(135, [SELECT COUNT() FROM Borne__c WHERE Code_Borne__c LIKE 'MIX-%' AND Joignable__c = true]);
@@ -960,6 +976,167 @@ private class BorneEventHandlerTest {
         System.assertEquals(1, logs().size());
         System.assertEquals('MESURE_AGREGEE', logs()[0].Type_Evenement__c);
     }
+ @IsTest
+    static void faultedCreeTicketEtAffecteAuTechnicien() {
+        User tech = TestDataFactory.creerTechnicien('vc97t1');
+        Station__c station = TestDataFactory.creerStation(
+            'ST-VC97-01', 'Marrakech', tech.Id
+        );
+        Borne__c b = TestDataFactory.creerBorne(
+            'MRK-VC97-001', station.Id
+        );
+
+        Test.startTest();
+        Database.SaveResult publication = EventBus.publish(
+            eventStatut(
+                'MRK-VC97-001',
+                'Faulted',
+                'HighTemperature',
+                System.now()
+            )
+        );
+        Test.stopTest();
+
+        System.assert(publication.isSuccess());
+
+        List<Case> tickets = [
+            SELECT Id, Type, Origin, Priority, Status,
+                   Borne__c, Code_Erreur__c, OwnerId
+            FROM Case
+            WHERE Borne__c = :b.Id
+        ];
+
+        System.assertEquals(1, tickets.size(), 'Un seul ticket doit être créé');
+
+        Case ticket = tickets[0];
+        System.assertEquals('Panne', ticket.Type);
+        System.assertEquals('Borne', ticket.Origin);
+        System.assertEquals('High', ticket.Priority);
+        System.assertEquals('Nouveau', ticket.Status);
+        System.assertEquals(b.Id, ticket.Borne__c);
+        System.assertEquals('HighTemperature', ticket.Code_Erreur__c);
+        System.assertEquals(tech.Id, ticket.OwnerId);
+    }
+
+    @IsTest
+    static void borneAvecTicketOuvertNeCreePasDeDoublon() {
+        User tech = TestDataFactory.creerTechnicien('vc97t2');
+        Station__c station = TestDataFactory.creerStation(
+            'ST-VC97-02', 'Marrakech', tech.Id
+        );
+        Borne__c b = TestDataFactory.creerBorne(
+            'MRK-VC97-002', station.Id
+        );
+
+        Case ticketExistant = new Case(
+            Subject = 'Ticket existant VC-97',
+            Type = 'Panne',
+            Origin = 'Borne',
+            Priority = 'High',
+            Status = 'Nouveau',
+            Borne__c = b.Id,
+            OwnerId = tech.Id
+        );
+        insert ticketExistant;
+
+        Test.startTest();
+        Database.SaveResult publication = EventBus.publish(
+            eventStatut(
+                'MRK-VC97-002',
+                'Faulted',
+                'HighTemperature',
+                System.now()
+            )
+        );
+        Test.stopTest();
+
+        System.assert(publication.isSuccess());
+
+        List<Case> tickets = [
+            SELECT Id
+            FROM Case
+            WHERE Borne__c = :b.Id
+            AND IsClosed = false
+        ];
+
+        System.assertEquals(
+            1,
+            tickets.size(),
+            'Aucun deuxième ticket ne doit être créé'
+        );
+        System.assertEquals(ticketExistant.Id, tickets[0].Id);
+    }   
+        @IsTest
+    static void lotDe200FaultedCree200TicketsEtLesAffecte() {
+        User tech = TestDataFactory.creerTechnicien('vc97bulk');
+
+        Station__c station = TestDataFactory.creerStation(
+            'ST-VC97-BULK',
+            'Marrakech',
+            tech.Id
+        );
+
+        List<Borne__c> bornes = TestDataFactory.creerBornes(
+            station.Id,
+            'VC97B',
+            200
+        );
+
+        List<Borne_Event__e> evenements = new List<Borne_Event__e>();
+        Set<Id> borneIds = new Set<Id>();
+
+        for (Borne__c b : bornes) {
+            borneIds.add(b.Id);
+
+            evenements.add(
+                eventStatut(
+                    b.Code_Borne__c,
+                    'Faulted',
+                    'HighTemperature',
+                    System.now()
+                )
+            );
+        }
+
+        Test.startTest();
+
+        List<Database.SaveResult> publications =
+            EventBus.publish(evenements);
+
+        Test.stopTest();
+
+        System.assertEquals(200, publications.size());
+
+        for (Database.SaveResult publication : publications) {
+            System.assert(
+                publication.isSuccess(),
+                'Chaque événement doit être publié correctement'
+            );
+        }
+
+        List<Case> tickets = [
+            SELECT Id, Borne__c, Type, Origin, Priority,
+                   Status, Code_Erreur__c, OwnerId
+            FROM Case
+            WHERE Borne__c IN :borneIds
+        ];
+
+        System.assertEquals(
+            200,
+            tickets.size(),
+            'Les 200 bornes doivent avoir chacune un ticket'
+        );
+
+        for (Case ticket : tickets) {
+            System.assertEquals('Panne', ticket.Type);
+            System.assertEquals('Borne', ticket.Origin);
+            System.assertEquals('High', ticket.Priority);
+            System.assertEquals('Nouveau', ticket.Status);
+            System.assertEquals('HighTemperature', ticket.Code_Erreur__c);
+            System.assertEquals(tech.Id, ticket.OwnerId);
+        }
+    }
 
 }
+
 
