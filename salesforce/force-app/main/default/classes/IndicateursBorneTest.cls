@@ -364,4 +364,201 @@ private class IndicateursBorneTest {
         }
     }
 
+    @IsTest
+    static void testBorneSansMesuresNeBloquePasLeLot() {
+
+        Station__c station = TestDataFactory.creerStation(
+            'ST-VC95-MISS', 'Marrakech', null
+        );
+
+        List<Borne__c> bornes = TestDataFactory.creerBornes(
+            station.Id, 'VC95-MISS', 2
+        );
+
+        Id borneValide = bornes[0].Id;
+
+        Datetime calcul = Datetime.newInstanceGmt(
+            2026, 12, 1, 0, 5, 0
+        );
+
+        List<Mesure_Borne__c> mesures = new List<Mesure_Borne__c>{
+            mesure(
+                borneValide,
+                Datetime.newInstanceGmt(2026, 11, 30, 0, 0, 0),
+                30, 35, 230, 1000
+            ),
+            mesure(
+                borneValide,
+                Datetime.newInstanceGmt(2026, 11, 30, 23, 0, 0),
+                40, 45, 220, 2000
+            ),
+            mesure(
+                borneValide,
+                Datetime.newInstanceGmt(2026, 12, 1, 0, 0, 0),
+                50, 60, 240, 2500
+            )
+        };
+
+        List<IndicateursBorne.Indicateurs> resultats =
+            IndicateursBorne.calculerDepuisDonnees(
+                bornes,
+                mesures,
+                new List<Session_Recharge__c>(),
+                new List<Case>(),
+                calcul
+            );
+
+        System.assertEquals(
+            1,
+            resultats.size(),
+            'La borne sans mesures ne doit pas bloquer la borne valide'
+        );
+
+        System.assertEquals(
+            bornes[0].Code_Borne__c,
+            resultats[0].code_borne
+        );
+    }
+
+@IsTest
+static void testCompteurEnergieManquantNeBloquePasLeLot() {
+    Station__c station = TestDataFactory.creerStation(
+        'ST-VC95-ENERGIE', 'Marrakech', null
+    );
+
+    List<Borne__c> bornes = TestDataFactory.creerBornes(
+        station.Id, 'VC95-E', 2
+    );
+
+    Id valide = bornes[0].Id;
+    Id incomplet = bornes[1].Id;
+
+    List<Mesure_Borne__c> mesures = new List<Mesure_Borne__c>{
+        // Première borne : historique complet.
+        mesure(valide, dateUtc(11, 30, 0), 30, 35, 230, 1000),
+        mesure(valide, dateUtc(11, 30, 23), 40, 45, 220, 2000),
+        mesure(valide, dateUtc(12, 1, 0), 50, 60, 240, 2500),
+
+        // Deuxième borne : compteur initial absent.
+        mesure(incomplet, dateUtc(11, 30, 23), 40, 45, 220, 2000),
+        mesure(incomplet, dateUtc(12, 1, 0), 50, 60, 240, 2500)
+    };
+
+    List<IndicateursBorne.Indicateurs> resultats =
+        IndicateursBorne.calculerDepuisDonnees(
+            bornes,
+            mesures,
+            new List<Session_Recharge__c>(),
+            new List<Case>(),
+            CALCUL
+        );
+
+    System.assertEquals(
+        1,
+        resultats.size(),
+        'Une borne sans compteur initial ne doit pas bloquer le lot'
+    );
+
+    System.assertEquals(
+        bornes[0].Code_Borne__c,
+        resultats[0].code_borne
+    );
+}
+
+@IsTest
+static void testCompteurEnergieNegatifNeBloquePasLeLot() {
+
+    Station__c station = TestDataFactory.creerStation(
+        'ST-VC95-NEG', 'Marrakech', null
+    );
+
+    List<Borne__c> bornes = TestDataFactory.creerBornes(
+        station.Id, 'VC95-NEG', 2
+    );
+
+    Id valide = bornes[0].Id;
+    Id invalide = bornes[1].Id;
+
+    List<Mesure_Borne__c> mesures = new List<Mesure_Borne__c>{
+        // Borne valide : énergie positive.
+        mesure(valide, dateUtc(11, 30, 0), 30, 35, 230, 1000),
+        mesure(valide, dateUtc(11, 30, 23), 40, 45, 220, 2000),
+        mesure(valide, dateUtc(12, 1, 0), 50, 60, 240, 2500),
+
+        // Borne invalide : compteur final inférieur au début.
+        mesure(invalide, dateUtc(11, 30, 0), 30, 35, 230, 3000),
+        mesure(invalide, dateUtc(11, 30, 23), 40, 45, 220, 2000),
+        mesure(invalide, dateUtc(12, 1, 0), 50, 60, 240, 1000)
+    };
+
+    List<IndicateursBorne.Indicateurs> resultats =
+        IndicateursBorne.calculerDepuisDonnees(
+            bornes,
+            mesures,
+            new List<Session_Recharge__c>(),
+            new List<Case>(),
+            CALCUL
+        );
+
+    System.assertEquals(
+        1,
+        resultats.size(),
+        'La borne invalide ne doit pas bloquer le lot'
+    );
+
+    System.assertEquals(
+        bornes[0].Code_Borne__c,
+        resultats[0].code_borne
+    );
+
+    System.assertEquals(
+        1.5,
+        resultats[0].energie_24h_kwh
+    );
+}
+
+@IsTest
+static void testIdentifierBornesExclues() {
+
+    // Trois bornes attendues.
+    List<Borne__c> bornes = new List<Borne__c>{
+        new Borne__c(Code_Borne__c = 'MRK-001'),
+        new Borne__c(Code_Borne__c = 'MRK-002'),
+        new Borne__c(Code_Borne__c = 'MRK-003')
+    };
+
+    // Les indicateurs sont disponibles pour seulement deux bornes.
+    IndicateursBorne.Indicateurs premier =
+        new IndicateursBorne.Indicateurs();
+    premier.code_borne = 'MRK-001';
+
+    IndicateursBorne.Indicateurs deuxieme =
+        new IndicateursBorne.Indicateurs();
+    deuxieme.code_borne = 'MRK-002';
+
+    List<IndicateursBorne.Indicateurs> calcules =
+        new List<IndicateursBorne.Indicateurs>{
+            premier, deuxieme
+        };
+
+    Set<String> exclus = IndicateursBorne.identifierBornesExclues(
+        bornes, calcules
+    );
+
+    System.assertEquals(
+        1,
+        exclus.size(),
+        'Une seule borne doit être exclue'
+    );
+
+    System.assert(
+        exclus.contains('MRK-003'),
+        'MRK-003 doit être identifiée comme exclue'
+    );
+
+    System.assert(
+        !exclus.contains('MRK-001'),
+        'MRK-001 possède des indicateurs valides'
+    );
+}
 }

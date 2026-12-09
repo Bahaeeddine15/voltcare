@@ -256,24 +256,19 @@ public without sharing class IndicateursBorne {
             }
 
             if (a.nombre == 0) {
-                throw new IndicateursException(
-                    'Aucune mesure horaire : ' + borne.Code_Borne__c
-                );
+             // Aucune mesure : ne pas bloquer les autres bornes.
+              continue;
             }
 
             if (a.compteurDebut == null || a.compteurFin == null) {
-                throw new IndicateursException(
-                    'Compteurs énergie insuffisants : '
-                    + borne.Code_Borne__c
-                );
+                 // Compteur incomplet : ignorer cette borne sans bloquer le lot.
+                continue;
             }
 
             Decimal differenceWh = a.compteurFin - a.compteurDebut;
             if (differenceWh < 0) {
-                throw new IndicateursException(
-                    'Compteur énergie incohérent : '
-                    + borne.Code_Borne__c
-                );
+                  // Compteur incohérent : ne pas bloquer les autres bornes.
+               continue;
             }
 
             Date reference = cloturesParBorne.containsKey(borne.Id)
@@ -328,4 +323,34 @@ public without sharing class IndicateursBorne {
         if (calcul.day() < debut.day()) mois--;
         return mois;
     }
+
+public static Set<String> identifierBornesExclues(
+    List<Borne__c> bornesAttendues,
+    List<Indicateurs> indicateursCalcules
+) {
+    Set<String> codesCalcules = new Set<String>();
+    Set<String> codesExclus = new Set<String>();
+
+    if (indicateursCalcules != null) {
+        for (Indicateurs indicateur : indicateursCalcules) {
+            if (indicateur != null
+                && !String.isBlank(indicateur.code_borne)) {
+                codesCalcules.add(indicateur.code_borne);
+            }
+        }
+    }
+
+    if (bornesAttendues != null) {
+        for (Borne__c borne : bornesAttendues) {
+            if (borne != null
+                && !String.isBlank(borne.Code_Borne__c)
+                && !codesCalcules.contains(borne.Code_Borne__c)) {
+                codesExclus.add(borne.Code_Borne__c);
+            }
+        }
+    }
+
+    return codesExclus;
+}
+
 }
