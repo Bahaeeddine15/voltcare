@@ -90,7 +90,29 @@ async def _executer_commande(bornes: dict[str, Borne], elements: list[str],
         print(f"Réparation demandée sur {code}.")
         return
 
-    print("Commande inconnue. Utilise : panne, reparer, etat ou quitter.")
+    if action == "usure":
+        arret_usure = len(elements) == 3 and elements[2].lower() == "stop"
+        if len(elements) not in (2, 3) or (len(elements) == 3 and not arret_usure):
+            print("Usage : usure CODE  |  usure CODE stop")
+            return
+        code = elements[1]
+        borne = bornes.get(code)
+        if borne is None:
+            print(f"Borne {code} non connectée.")
+            return
+        if arret_usure:
+            borne.mesures.arreter_usure_demo()
+            print(f"Usure arrêtée sur {code} : la température redescend.")
+        else:
+            borne.mesures.demarrer_usure_demo()
+            print(
+                f"Usure activée sur {code} : température maintenue vers 63-64 °C, sans panne. "
+                f"Le score de risque monte au calcul de HH:05 qui suit la prochaine heure pleine. "
+                f"Arrêt : « reparer {code} » ou « usure {code} stop »."
+            )
+        return
+
+    print("Commande inconnue. Utilise : panne, usure, reparer, etat ou quitter.")
 
 
 async def console_commandes(bornes: dict[str, Borne], arret: asyncio.Event) -> None:
@@ -104,6 +126,8 @@ async def console_commandes(bornes: dict[str, Borne], arret: asyncio.Event) -> N
     print("Commandes disponibles :")
     print("  panne CODE surchauffe")
     print("  panne CODE CODE_ERREUR")
+    print("  usure CODE        (chauffe sous le seuil de panne : le score de risque monte)")
+    print("  usure CODE stop")
     print("  reparer CODE")
     print("  etat")
     print("  quitter\n")

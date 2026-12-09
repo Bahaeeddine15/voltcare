@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
-    <description>Prépare les autorisations nécessaires aux futures intégrations externes de VoltCare</description>
+    <description>Autorisations des intégrations externes de VoltCare. VC-96 : appel de l'API IA via le Named Credential VoltCare_IA (à attribuer à l'utilisateur qui planifie le score horaire).</description>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>VoltCare_IA-Appel_IA</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
     <hasActivationRequired>false</hasActivationRequired>
     <label>VoltCare_Integrations</label>
 </PermissionSet>
