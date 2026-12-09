@@ -1,0 +1,55 @@
+<template>
+    <lightning-card title="Mon compte" icon-name="standard:user">
+        <div class="slds-var-p-horizontal_medium">
+            <template lwc:if={chargement}>
+                <lightning-spinner alternative-text="Chargement" size="small"></lightning-spinner>
+            </template>
+
+            <template lwc:if={erreurChargement}>
+                <p class="slds-text-color_error erreur-chargement">{erreurChargement}</p>
+            </template>
+
+            <template lwc:if={compte}>
+                <p class="slds-text-heading_small salutation">Bonjour {compte.prenom}</p>
+                <p class="slds-text-color_weak slds-var-m-bottom_medium email">{compte.email}</p>
+
+                <template lwc:if={aUnBadge}>
+                    <div class="slds-box slds-theme_shade slds-var-m-bottom_medium badge-actuel">
+                        Badge enregistré : <strong>{compte.badge}</strong><br />
+                        Vos recharges avec ce badge apparaissent dans « Mes recharges ».
+                    </div>
+                </template>
+                <template lwc:else>
+                    <div class="slds-box slds-theme_warning slds-var-m-bottom_medium sans-badge">
+                        Aucun badge enregistré : vos recharges ne sont pas encore rattachées à votre compte.
+                    </div>
+                </template>
+
+                <lightning-input
+                    label={libelleSaisie}
+                    value={saisie}
+                    placeholder="CLI-0042"
+                    max-length="20"
+                    field-level-help="Le numéro est inscrit au dos de votre badge."
+                    onchange={changerSaisie}
+                ></lightning-input>
+
+                <template lwc:if={message}>
+                    <p class="slds-var-m-top_small slds-text-color_success message">{message}</p>
+                </template>
+                <template lwc:if={erreur}>
+                    <p class="slds-var-m-top_small slds-text-color_error erreur">{erreur}</p>
+                </template>
+
+                <div class="slds-var-m-vertical_medium">
+                    <lightning-button
+                        variant="brand"
+                        label="Enregistrer le badge"
+                        disabled={boutonDesactive}
+                        onclick={enregistrer}
+                    ></lightning-button>
+                </div>
+            </template>
+        </div>
+    </lightning-card>
+</template>

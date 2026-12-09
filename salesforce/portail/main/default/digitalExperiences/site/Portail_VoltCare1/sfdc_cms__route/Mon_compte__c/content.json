@@ -1,0 +1,12 @@
+{
+  "type" : "sfdc_cms__route",
+  "title" : "Mon compte",
+  "contentBody" : {
+    "activeViewId" : "Mon_compte",
+    "configurationTags" : [ ],
+    "pageAccess" : "UseParent",
+    "routeType" : "custom-mon-compte",
+    "urlPrefix" : "mon-compte"
+  },
+  "urlName" : "mon-compte"
+}

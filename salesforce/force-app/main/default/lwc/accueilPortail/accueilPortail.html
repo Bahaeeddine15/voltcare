@@ -1,0 +1,46 @@
+<template>
+    <div class="accueil slds-var-p-around_medium">
+        <template lwc:if={chargement}>
+            <lightning-spinner alternative-text="Chargement" size="small"></lightning-spinner>
+        </template>
+
+        <template lwc:if={erreur}>
+            <p class="slds-text-color_error erreur">{erreur}</p>
+        </template>
+
+        <template lwc:if={compte}>
+            <h1 class="slds-text-heading_large salutation">Bonjour {compte.prenom}</h1>
+            <p class="slds-text-color_weak slds-var-m-bottom_medium">Bienvenue sur votre espace VoltCare.</p>
+
+            <template lwc:if={aUnBadge}>
+                <div class="slds-box slds-theme_success slds-var-m-bottom_large badge-ok">
+                    <lightning-icon icon-name="utility:success" size="x-small" variant="inverse"></lightning-icon>
+                    <span class="slds-var-m-left_x-small">Badge {compte.badge} enregistré : vos recharges vous sont rattachées.</span>
+                </div>
+            </template>
+            <template lwc:else>
+                <div class="slds-box slds-theme_warning slds-var-m-bottom_large sans-badge">
+                    <p class="slds-var-m-bottom_small">
+                        Enregistrez le numéro de votre badge pour que vos recharges apparaissent dans votre espace.
+                    </p>
+                    <lightning-button
+                        label="Enregistrer mon badge"
+                        variant="brand"
+                        data-page="Mon_compte__c"
+                        onclick={ouvrir}
+                    ></lightning-button>
+                </div>
+            </template>
+
+            <div class="raccourcis">
+                <template for:each={raccourcis} for:item="raccourci">
+                    <button key={raccourci.page} class="tuile" data-page={raccourci.page} onclick={ouvrir}>
+                        <lightning-icon icon-name={raccourci.icone} size="medium"></lightning-icon>
+                        <span class="tuile-titre">{raccourci.titre}</span>
+                        <span class="tuile-texte">{raccourci.texte}</span>
+                    </button>
+                </template>
+            </div>
+        </template>
+    </div>
+</template>
