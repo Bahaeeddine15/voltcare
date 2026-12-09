@@ -1,0 +1,12 @@
+{
+  "type" : "sfdc_cms__route",
+  "title" : "Carte",
+  "contentBody" : {
+    "activeViewId" : "Carte",
+    "configurationTags" : [ ],
+    "pageAccess" : "UseParent",
+    "routeType" : "custom-carte",
+    "urlPrefix" : "carte"
+  },
+  "urlName" : "carte"
+}

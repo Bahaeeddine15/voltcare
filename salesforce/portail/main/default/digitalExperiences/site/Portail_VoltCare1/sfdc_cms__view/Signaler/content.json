@@ -1,0 +1,73 @@
+{
+  "type" : "sfdc_cms__view",
+  "title" : "Signaler",
+  "contentBody" : {
+    "component" : {
+      "children" : [ {
+        "children" : [ {
+          "attributes" : {
+            "backgroundImageConfig" : "",
+            "backgroundImageOverlay" : "rgba(0,0,0,0)",
+            "componentSpacerSize" : "",
+            "dxpStyle" : { },
+            "layoutDirectionDesktop" : "row",
+            "layoutDirectionMobile" : "column",
+            "layoutDirectionTablet" : "column",
+            "maxContentWidth" : "",
+            "sectionColumnGutterWidth" : "",
+            "sectionConfig" : "{\"UUID\":\"620b2477-9b8f-4652-8501-1f2eab601d6c\",\"columns\":[{\"UUID\":\"604afd18-91e5-4aac-ad4d-590bab7419ed\",\"columnName\":\"Column 1\",\"columnKey\":\"col1\",\"columnWidth\":\"12\",\"seedComponents\":[]}]}",
+            "sectionMinHeight" : "",
+            "sectionVerticalAlign" : "flex-start"
+          },
+          "children" : [ {
+            "children" : [ {
+              "attributes" : {
+                "description" : "Le signalement d'un problème sur une borne arrive très bientôt (VC-104).",
+                "dxpStyle" : { },
+                "titre" : "Signaler un problème"
+              },
+              "definition" : "c:pageAVenir",
+              "id" : "c1781bd1-a9f9-40a3-9429-9684574be16a",
+              "type" : "component"
+            } ],
+            "id" : "604afd18-91e5-4aac-ad4d-590bab7419ed",
+            "name" : "col1",
+            "title" : "Column 1",
+            "type" : "region"
+          } ],
+          "definition" : "community_layout:section",
+          "id" : "620b2477-9b8f-4652-8501-1f2eab601d6c",
+          "type" : "component"
+        } ],
+        "id" : "634b6986-5d24-4021-9ecf-366e5e83a215",
+        "name" : "content",
+        "title" : "Content",
+        "type" : "region"
+      }, {
+        "children" : [ {
+          "attributes" : {
+            "customHeadTags" : "",
+            "description" : "",
+            "dxpStyle" : { },
+            "pageTitle" : "Signaler",
+            "recordId" : "{!recordId}"
+          },
+          "definition" : "community_builder:seoAssistant",
+          "id" : "925b8a27-e357-4207-9520-a4eee531a2fc",
+          "type" : "component"
+        } ],
+        "id" : "903bbd2a-4bc7-4652-86a0-edc2b10c886a",
+        "name" : "sfdcHiddenRegion",
+        "title" : "sfdcHiddenRegion",
+        "type" : "region"
+      } ],
+      "definition" : "community_layout:sldsFlexibleLayout",
+      "id" : "0ec9eba6-06ca-4288-be5d-c8a79da3112a",
+      "type" : "component"
+    },
+    "dataProviders" : [ ],
+    "themeLayoutType" : "Inner",
+    "viewType" : "custom-signaler"
+  },
+  "urlName" : "signaler"
+}

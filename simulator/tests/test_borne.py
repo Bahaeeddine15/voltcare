@@ -193,6 +193,37 @@ async def test_reparer_arrete_l_usure(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_recharger_avec_badge_ouvre_puis_ferme_la_session(monkeypatch):
+    """Commande « recharge » (VC-101) : session avec le badge demandé, arrêtée seule."""
+    borne = Borne(BORNES[0], object(), seed=0)
+    appels = []
+
+    async def demarrer(id_tag=None):
+        appels.append(("start", id_tag))
+        return 42
+
+    async def arreter(raison="Local"):
+        appels.append(("stop", raison))
+
+    monkeypatch.setattr(borne, "demarrer_session", demarrer)
+    monkeypatch.setattr(borne, "arreter_session", arreter)
+
+    assert await borne.recharger_avec_badge("CLI-0042", 0.01) is True
+    assert appels == [("start", "CLI-0042"), ("stop", "Local")]
+
+
+@pytest.mark.asyncio
+async def test_recharger_avec_badge_borne_occupee(monkeypatch):
+    borne = Borne(BORNES[0], object(), seed=0)
+    monkeypatch.setattr(borne, "demarrer_session", AsyncMock(return_value=None))
+    arreter = AsyncMock()
+    monkeypatch.setattr(borne, "arreter_session", arreter)
+
+    assert await borne.recharger_avec_badge("CLI-0042", 0.01) is False
+    arreter.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_plusieurs_bornes_en_parallele(publies, rapide, monkeypatch):
     configs = BORNES[:3]
 
