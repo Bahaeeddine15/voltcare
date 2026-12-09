@@ -17,7 +17,10 @@ from mesures import (
     SURCHAUFFE_DEFAUT_C,
     TENSION_MAX_V,
     TENSION_MIN_V,
+    TENSION_NOMINALE_V,
     T_AMBIANT_C,
+    USURE_DEMO_PLAFOND_C,
+    USURE_DEMO_REPOS_C,
     Mesure,
     ModeleMesures,
 )
@@ -274,6 +277,92 @@ def test_vieillissement_augmente_la_temperature():
     t_vieille = temperature_stable(vieille, 80)
 
     assert t_vieille > t_jeune
+
+
+# ------------------------------------------------------------
+# Usure de démonstration (commande « usure CODE »)
+# ------------------------------------------------------------
+
+def test_usure_au_repos_chauffe_juste_sous_le_seuil_de_panne():
+    modele = ModeleMesures(faire_borne(), seed=41)
+    modele.demarrer_usure_demo()
+    assert modele.usure_demo_active
+
+    temperature = temperature_stable(modele, 120)
+
+    assert 63.0 <= temperature <= USURE_DEMO_PLAFOND_C
+    assert temperature == pytest.approx(USURE_DEMO_REPOS_C, abs=0.5)
+
+
+def test_usure_en_charge_ne_depasse_jamais_le_plafond():
+    modele = ModeleMesures(faire_borne(puissance_kw=50), seed=42)
+    modele.demarrer_usure_demo()
+    modele.demarrer_session()
+
+    temperatures = [modele.pas(30).temperature_c for _ in range(500)]
+
+    assert max(temperatures) <= USURE_DEMO_PLAFOND_C
+    assert temperatures[-1] >= USURE_DEMO_PLAFOND_C - 0.3
+
+
+def test_usure_une_heure_de_sessions_reste_dans_la_zone_a_risque():
+    """Sur une heure qui alterne charge et repos, le maximum horaire reste entre 63 et
+    65 °C : la zone où le modèle d'IA donne un score élevé, sans panne thermique."""
+    modele = ModeleMesures(faire_borne(), seed=43)
+    modele.demarrer_usure_demo()
+    temperature_stable(modele, 120)
+
+    temperatures = []
+    for minute in range(0, 60, 15):
+        if minute % 30 == 0:
+            modele.demarrer_session()
+        else:
+            modele.arreter_session()
+        temperatures += [modele.pas(30).temperature_c for _ in range(30)]
+
+    assert 63.0 <= max(temperatures) <= USURE_DEMO_PLAFOND_C
+    assert min(temperatures) >= 62.5
+
+
+@pytest.mark.parametrize("age_mois", [0, 60, 240])
+def test_usure_independante_de_l_age(age_mois):
+    modele = ModeleMesures(faire_borne(age_mois=age_mois), seed=44)
+    modele.demarrer_usure_demo()
+
+    assert 63.0 <= temperature_stable(modele, 120) <= USURE_DEMO_PLAFOND_C
+
+
+def test_usure_rend_la_tension_instable_et_plus_basse():
+    saine = ModeleMesures(faire_borne(), seed=45)
+    usee = ModeleMesures(faire_borne(), seed=45)
+    usee.demarrer_usure_demo()
+
+    tensions_saines = [saine.pas(30).tension_v for _ in range(400)]
+    tensions_usees = [usee.pas(30).tension_v for _ in range(400)]
+
+    assert sum(tensions_usees) / 400 < sum(tensions_saines) / 400 < TENSION_NOMINALE_V + 1
+    assert all(TENSION_MIN_V <= t <= TENSION_MAX_V for t in tensions_usees)
+
+
+def test_arret_usure_fait_redescendre_la_temperature():
+    modele = ModeleMesures(faire_borne(), seed=46)
+    modele.demarrer_usure_demo()
+    chaud = temperature_stable(modele, 120)
+
+    modele.arreter_usure_demo()
+
+    assert not modele.usure_demo_active
+    assert temperature_stable(modele, 120) < chaud - 25
+
+
+def test_surchauffe_depasse_le_plafond_de_l_usure():
+    """Le plafond ne bloque pas une surchauffe injectée : une borne usée peut
+    toujours passer en panne thermique (« panne CODE surchauffe »)."""
+    modele = ModeleMesures(faire_borne(), seed=47)
+    modele.demarrer_usure_demo()
+    modele.injecter_surchauffe(SURCHAUFFE_DEFAUT_C)
+
+    assert temperature_stable(modele, 120) > 90.0
 
 
 # ------------------------------------------------------------

@@ -263,9 +263,21 @@ Arrêter une seule borne n'est pas possible depuis la console ; pour le montrer,
 - **Mesures :** une `Mesure_Borne__c` par borne et par heure. Pour en voir pendant la démonstration, mettre `AGREGATION_INTERVALLE_MINUTES=1` dans `gateway/.env` **avant** le lancement, puis remettre `60` après.
 - **Journal :** onglet *Integration Logs* → vue « Erreurs des dernières 24 h ». Elle doit rester vide pendant une démonstration normale.
 
-### Score de risque IA (sprint 6)
+### Score de risque IA (sprint 6, VC-96)
 
-L'API de prédiction est déployée sur Azure (`ai-service/README.md`). Son appel horaire depuis Salesforce et l'affichage du score sur la borne arrivent au sprint 6 (VC-43) : en attendant, la montrer avec la collection Postman.
+Le score est recalculé chaque heure à HH:05 par Salesforce (`docs/ia/VC-96(VC-43)_bahae_score_risque_horaire.md`). Il ne lit que des heures pleines : préparer la scène à l'avance.
+
+**Avant la démonstration (au moins 1 h avant) :** simulateur et passerelle lancés, puis depuis `salesforce\` :
+`sf apex run --file scripts/apex/historique-mesures-demo.apex --target-org voltcare-demo` (24 h d'historique ; MRK-001 et RBT-003 ont un historique « chaud »).
+
+**Pendant la démonstration :**
+
+1. Au moins 20 minutes avant une heure pleine, dans la console du simulateur : `usure MRK-001`. La borne chauffe vers 63-64 °C sans tomber en panne.
+2. Après l'heure pleine (mesure agrégée reçue à HH:00), attendre le calcul planifié de HH:05, ou le lancer tout de suite : `sf apex run --file scripts/apex/lancerScoreRisque.apex --target-org voltcare-demo`.
+3. **Salesforce :** sur la fiche de MRK-001, *Score de risque* ≈ 85, niveau « Élevé », facteurs (`temperature_max_1h`, …). Avec VC-98, un ticket de maintenance préventive est créé et affecté au technicien.
+4. `reparer MRK-001` : la borne refroidit ; son score redescend au calcul de l'heure suivante.
+
+Sans le script d'historique, une borne mise en usure monte à ≈ 55 « Moyen » après une heure, puis grimpe à mesure que les heures chaudes s'accumulent.
 
 ## 4. Vérification finale
 
@@ -332,4 +344,4 @@ Remarque : au démarrage, la fenêtre du CSMS affiche une trace `opening handsha
 
 ## 6. Remarque sur Linux et macOS
 
-Le script `simulator/demarrer.sh` a passé une vérification syntaxique avec Git Bash sous Windows. Le 07/12/2026, il a été exécuté de bout en bout sous Linux (avec la passerelle en mode affichage seul) : 15 BOOT et les statuts reçus par la passerelle, `MRK-001` en `Faulted` après `panne MRK-001 GroundFailure`, puis arrêt propre (passerelle, CSMS). Avec `demarrer.sh`, les journaux de la passerelle sont dans `gateway/passerelle.log` (`tail -f gateway/passerelle.log`).
+Le script `simulator/demarrer.sh` a passé une vérification syntaxique avec Git Bash sous Windows. Le 07/12/2026, il a été exécuté de bout en bout sous Linux (avec la passerelle en mode affichage seul) : 15 BOOT et les statuts reçus par la passerelle, `MRK-001` en `Faulted` après `panne MRK-001 GroundFailure`, puis arrêt propre (passerelle, CSMS). Avec `demarrer.sh`, les journaux de la passerelle sont dans `gateway/passerelle.log` (`tail -f gateway/passerelle.log`).

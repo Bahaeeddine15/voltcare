@@ -194,12 +194,16 @@ Dans le terminal des bornes, la console interactive accepte :
 ```text
 panne MRK-001 surchauffe
 panne MRK-001 GroundFailure
+usure MRK-001
+usure MRK-001 stop
 reparer MRK-001
 etat
 quitter
 ```
 
-La première commande injecte une surchauffe progressive; la deuxième déclenche directement une panne OCPP. `reparer` remet la borne à `Available`, et `etat` affiche l'état des bornes lancées.
+La première commande injecte une surchauffe progressive; la deuxième déclenche directement une panne OCPP. `reparer` remet la borne à `Available` (et arrête son usure), et `etat` affiche l'état des bornes lancées.
+
+`usure MRK-001` simule une borne usée **sans la mettre en panne** : sa température reste entre 63 et 64,5 °C (juste sous le seuil de panne thermique de 65 °C, plafonnée en charge) et sa tension devient instable. C'est la zone que le modèle d'IA associe aux heures qui précèdent une panne : au calcul de HH:05 qui suit, le score de risque de la borne monte (≈ 55 « Moyen » après une heure, ≈ 85 « Élevé » si les 24 h précédentes étaient déjà chaudes, comme le profil « Élevé » du script `historique-mesures-demo.apex`). La température met environ 15 minutes à monter : activer l'usure au moins 20 minutes avant l'heure pleine. `usure MRK-001 stop` ou `reparer MRK-001` l'arrêtent.
 
 Pour voir les messages publiés (troisième terminal) :
 

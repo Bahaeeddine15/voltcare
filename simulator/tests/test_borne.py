@@ -175,6 +175,24 @@ async def test_passer_en_panne_coupe_la_surchauffe(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_reparer_arrete_l_usure(monkeypatch):
+    """Après « reparer », une borne usée retrouve une température normale."""
+    borne = Borne(BORNES[0], object(), seed=0)
+    monkeypatch.setattr(borne, "call", AsyncMock())
+    borne.mesures.demarrer_usure_demo()
+    for _ in range(120):
+        borne.mesures.pas(30.0)
+    temperature_usee = borne.mesures.temperature_c
+
+    await borne.reparer()
+
+    assert not borne.mesures.usure_demo_active
+    for _ in range(120):
+        borne.mesures.pas(30.0)
+    assert borne.mesures.temperature_c < temperature_usee - 25
+
+
+@pytest.mark.asyncio
 async def test_plusieurs_bornes_en_parallele(publies, rapide, monkeypatch):
     configs = BORNES[:3]
 

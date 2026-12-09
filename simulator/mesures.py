@@ -41,6 +41,20 @@ CHARGE_SIGMA = 0.02
 # Surchauffe injectable (supplément de température d'équilibre, en °C).
 SURCHAUFFE_DEFAUT_C = 35.0
 
+# Usure de démonstration (commande console « usure CODE ») : la borne chauffe
+# juste SOUS le seuil de panne thermique (65 °C, pannes.SEUIL_TEMPERATURE_C),
+# comme dans les heures qui précèdent une vraie panne. C'est la zone que le
+# modèle d'IA a appris à reconnaître : maximum horaire entre 63 et 65 °C.
+#  - au repos, la température d'équilibre est portée à USURE_DEMO_REPOS_C ;
+#  - en charge, une borne usée réduit d'elle-même son échauffement (protection
+#    thermique) : l'équilibre est plafonné à USURE_DEMO_PLAFOND_C ;
+#  - la tension devient instable (USURE_DEMO_INSTABILITE_V).
+# Le plafond ne s'applique pas à la surchauffe injectée (« panne CODE
+# surchauffe ») : une borne usée peut toujours tomber en panne thermique.
+USURE_DEMO_REPOS_C = 63.5
+USURE_DEMO_PLAFOND_C = 64.5
+USURE_DEMO_INSTABILITE_V = 8.0
+
 # Durée maximale d'un pas : garde-fou contre les débordements de l'énergie
 # accumulée pour des durées extrêmes (24 h, largement au-delà des 30 s nominales).
 DT_MAX_S = 86400.0
@@ -159,6 +173,8 @@ class ModeleMesures:
         # nuls par défaut, le simulateur temps réel n'est donc pas modifié.
         self._degradation_c = 0.0
         self._instabilite_v = 0.0
+        # Plafond de la température d'équilibre (hors surchauffe) : None = aucun.
+        self._plafond_c: float | None = None
 
         # Au repos, la température d'équilibre est l'ambiant + vieillissement.
         self._temperature_c = T_AMBIANT_C + self._vieillissement_c
@@ -224,6 +240,21 @@ class ModeleMesures:
             instabilite_v, "instabilite_v", positif_strict=False
         )
 
+    def demarrer_usure_demo(self) -> None:
+        """Usure de démonstration : chauffe juste sous le seuil de panne (voir USURE_DEMO_*)."""
+        degradation_c = max(0.0, USURE_DEMO_REPOS_C - (T_AMBIANT_C + self._vieillissement_c))
+        self.regler_usure(degradation_c, USURE_DEMO_INSTABILITE_V)
+        self._plafond_c = USURE_DEMO_PLAFOND_C
+
+    def arreter_usure_demo(self) -> None:
+        """Fin de l'usure (réparation) : la température redescend progressivement."""
+        self.regler_usure(0.0, 0.0)
+        self._plafond_c = None
+
+    @property
+    def usure_demo_active(self) -> bool:
+        return self._plafond_c is not None
+
     # --------------------------------------------------------
     # Avance du temps (déterministe)
     # --------------------------------------------------------
@@ -278,9 +309,11 @@ class ModeleMesures:
             T_AMBIANT_C
             + K_ECHAUFFEMENT_C * ratio_charge
             + self._vieillissement_c
-            + self._surchauffe_c
             + self._degradation_c
         )
+        if self._plafond_c is not None:
+            t_eq = min(t_eq, self._plafond_c)
+        t_eq += self._surchauffe_c
         alpha = 1.0 - math.exp(-dt_s / TAU_THERMIQUE_S)
         self._temperature_c += (t_eq - self._temperature_c) * alpha
 

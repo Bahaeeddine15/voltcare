@@ -328,9 +328,10 @@ class Borne(ChargePoint):
             await self.envoyer_statut(ChargePointStatus.faulted, code_erreur, info)
 
     async def reparer(self) -> None:
-        """Commande « reparer » : Available / NoError, température normale."""
+        """Commande « reparer » : Available / NoError, température normale, plus d'usure."""
         async with self._verrou:
             self.mesures.arreter_surchauffe()
+            self.mesures.arreter_usure_demo()   # le technicien a remplacé la pièce usée
             self._surchauffe_en_cours = False
             self._en_panne.clear()
             await self.envoyer_statut(ChargePointStatus.available)
