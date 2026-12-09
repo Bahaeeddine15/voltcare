@@ -2,150 +2,84 @@
 <Flow xmlns="http://soap.sforce.com/2006/04/metadata">
     <apiVersion>68.0</apiVersion>
     <areMetricsLoggedToDataCloud>false</areMetricsLoggedToDataCloud>
+    <assignments>
+        <name>Type_Panne</name><label>Préparer le ticket de panne</label><locationX>0</locationX><locationY>0</locationY>
+        <assignmentItems><assignToReference>Type_Case_A_Creer</assignToReference><operator>Assign</operator><value><stringValue>Panne</stringValue></value></assignmentItems>
+        <connector><targetReference>Get_Open_Case</targetReference></connector>
+    </assignments>
+    <assignments>
+        <name>Type_Maintenance</name><label>Préparer le ticket préventif</label><locationX>0</locationX><locationY>0</locationY>
+        <assignmentItems><assignToReference>Type_Case_A_Creer</assignToReference><operator>Assign</operator><value><stringValue>Maintenance préventive</stringValue></value></assignmentItems>
+        <connector><targetReference>Get_Open_Case</targetReference></connector>
+    </assignments>
     <decisions>
-        <description>Vérifier si un ticket de panne ouvert existe déjà pour cette borne.</description>
-        <name>Check_Existing_Panne_Case</name>
-        <label>Check Existing Panne Case</label>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <defaultConnectorLabel>Default Outcome</defaultConnectorLabel>
+        <name>Detecter_Transition</name><label>Détecter une transition éligible</label><locationX>0</locationX><locationY>0</locationY>
         <rules>
-            <name>No_Open_Case</name>
-            <conditionLogic>and</conditionLogic>
-            <conditions>
-                <leftValueReference>Get_Open_Panne_Case.Id</leftValueReference>
-                <operator>IsNull</operator>
-                <rightValue>
-                    <booleanValue>true</booleanValue>
-                </rightValue>
-            </conditions>
-            <connector>
-                <targetReference>Create_Panne_Case</targetReference>
-            </connector>
-            <label>No Open Case</label>
+            <name>Transition_Panne</name><conditionLogic>1 AND 2 AND (3 OR 4)</conditionLogic>
+            <conditions><leftValueReference>$Record.Statut__c</leftValueReference><operator>EqualTo</operator><rightValue><stringValue>Hors service</stringValue></rightValue></conditions>
+            <conditions><leftValueReference>$Record.Statut_OCPP__c</leftValueReference><operator>EqualTo</operator><rightValue><stringValue>Faulted</stringValue></rightValue></conditions>
+            <conditions><leftValueReference>$Record__Prior.Statut__c</leftValueReference><operator>NotEqualTo</operator><rightValue><stringValue>Hors service</stringValue></rightValue></conditions>
+            <conditions><leftValueReference>$Record__Prior.Statut_OCPP__c</leftValueReference><operator>NotEqualTo</operator><rightValue><stringValue>Faulted</stringValue></rightValue></conditions>
+            <connector><targetReference>Type_Panne</targetReference></connector><label>Passage en panne</label>
         </rules>
+        <rules>
+            <name>Transition_Risque</name><conditionLogic>1 AND (2 OR 3)</conditionLogic>
+            <conditions><leftValueReference>$Record.Score_Risque__c</leftValueReference><operator>GreaterThan</operator><rightValue><numberValue>70</numberValue></rightValue></conditions>
+            <conditions><leftValueReference>$Record__Prior.Score_Risque__c</leftValueReference><operator>LessThanOrEqualTo</operator><rightValue><numberValue>70</numberValue></rightValue></conditions>
+            <conditions><leftValueReference>$Record__Prior.Score_Risque__c</leftValueReference><operator>IsNull</operator><rightValue><booleanValue>true</booleanValue></rightValue></conditions>
+            <connector><targetReference>Type_Maintenance</targetReference></connector><label>Franchissement du seuil</label>
+        </rules>
+        <defaultConnectorLabel>Aucune transition éligible</defaultConnectorLabel>
     </decisions>
-    <description>Créer automatiquement un ticket de panne lorsqu&apos;une borne passe au statut Hors service et qu&apos;aucun ticket de panne ouvert n&apos;existe pour cette borne.</description>
-    <environments>Default</environments>
-    <interviewLabel>Ticket de panne {!$Flow.CurrentDateTime}</interviewLabel>
-    <label>Ticket de panne</label>
-    <processMetadataValues>
-        <name>BuilderType</name>
-        <value>
-            <stringValue>LightningFlowBuilder</stringValue>
-        </value>
-    </processMetadataValues>
-    <processMetadataValues>
-        <name>CanvasMode</name>
-        <value>
-            <stringValue>AUTO_LAYOUT_CANVAS</stringValue>
-        </value>
-    </processMetadataValues>
-    <processMetadataValues>
-        <name>OriginBuilderType</name>
-        <value>
-            <stringValue>LightningFlowBuilder</stringValue>
-        </value>
-    </processMetadataValues>
+    <decisions>
+        <name>Check_Existing_Case</name><label>Vérifier les Cases ouverts</label><locationX>0</locationX><locationY>0</locationY><defaultConnectorLabel>Case ouvert trouvé</defaultConnectorLabel>
+        <rules><name>No_Open_Case</name><conditionLogic>and</conditionLogic><conditions><leftValueReference>Get_Open_Case.Id</leftValueReference><operator>IsNull</operator><rightValue><booleanValue>true</booleanValue></rightValue></conditions><connector><targetReference>Choose_Case_Type</targetReference></connector><label>Aucun Case ouvert</label></rules>
+    </decisions>
+    <decisions>
+        <name>Choose_Case_Type</name><label>Choisir le type de Case</label><locationX>0</locationX><locationY>0</locationY><defaultConnector><targetReference>Create_Panne_Case</targetReference></defaultConnector><defaultConnectorLabel>Panne</defaultConnectorLabel>
+        <rules><name>Maintenance_Preventive</name><conditionLogic>and</conditionLogic><conditions><leftValueReference>Type_Case_A_Creer</leftValueReference><operator>EqualTo</operator><rightValue><stringValue>Maintenance préventive</stringValue></rightValue></conditions><connector><targetReference>Create_Maintenance_Case</targetReference></connector><label>Maintenance préventive</label></rules>
+    </decisions>
+    <description>Crée les tickets de panne existants et les tickets préventifs au franchissement du score 70. Une recherche commune empêche les doublons de Cases ouverts.</description>
+    <environments>Default</environments><interviewLabel>Ticket de panne {!$Flow.CurrentDateTime}</interviewLabel><label>Ticket de panne</label>
+    <processMetadataValues><name>BuilderType</name><value><stringValue>LightningFlowBuilder</stringValue></value></processMetadataValues>
+    <processMetadataValues><name>CanvasMode</name><value><stringValue>AUTO_LAYOUT_CANVAS</stringValue></value></processMetadataValues>
+    <processMetadataValues><name>OriginBuilderType</name><value><stringValue>LightningFlowBuilder</stringValue></value></processMetadataValues>
     <processType>AutoLaunchedFlow</processType>
     <recordCreates>
-        <description>Créer un ticket de panne lorsqu&apos;aucun ticket ouvert n&apos;existe pour la borne.</description>
-        <name>Create_Panne_Case</name>
-        <label>Create Panne Case</label>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <inputAssignments>
-            <field>Borne__c</field>
-            <value>
-                <elementReference>$Record.Id</elementReference>
-            </value>
-        </inputAssignments>
-        <inputAssignments>
-            <field>Code_Erreur__c</field>
-            <value>
-                <elementReference>$Record.Dernier_Code_Erreur__c</elementReference>
-            </value>
-        </inputAssignments>
-        <inputAssignments>
-            <field>Origin</field>
-            <value>
-                <stringValue>Borne</stringValue>
-            </value>
-        </inputAssignments>
-        <inputAssignments>
-            <field>Priority</field>
-            <value>
-                <stringValue>High</stringValue>
-            </value>
-        </inputAssignments>
-        <inputAssignments>
-            <field>Status</field>
-            <value>
-                <stringValue>Nouveau</stringValue>
-            </value>
-        </inputAssignments>
-        <inputAssignments>
-            <field>Type</field>
-            <value>
-                <stringValue>Panne</stringValue>
-            </value>
-        </inputAssignments>
-        <object>Case</object>
-        <storeOutputAutomatically>true</storeOutputAutomatically>
+        <name>Create_Panne_Case</name><label>Create Panne Case</label><locationX>0</locationX><locationY>0</locationY>
+        <inputAssignments><field>Borne__c</field><value><elementReference>$Record.Id</elementReference></value></inputAssignments>
+        <inputAssignments><field>Code_Erreur__c</field><value><elementReference>$Record.Dernier_Code_Erreur__c</elementReference></value></inputAssignments>
+        <inputAssignments><field>Origin</field><value><stringValue>Borne</stringValue></value></inputAssignments>
+        <inputAssignments><field>Priority</field><value><stringValue>High</stringValue></value></inputAssignments>
+        <inputAssignments><field>Status</field><value><stringValue>Nouveau</stringValue></value></inputAssignments>
+        <inputAssignments><field>Type</field><value><stringValue>Panne</stringValue></value></inputAssignments>
+        <object>Case</object><storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordCreates>
+    <recordCreates>
+        <name>Create_Maintenance_Case</name><label>Créer le Case préventif</label><locationX>0</locationX><locationY>0</locationY>
+        <inputAssignments><field>Borne__c</field><value><elementReference>$Record.Id</elementReference></value></inputAssignments>
+        <inputAssignments><field>Origin</field><value><stringValue>Prédiction IA</stringValue></value></inputAssignments>
+        <inputAssignments><field>Priority</field><value><stringValue>High</stringValue></value></inputAssignments>
+        <inputAssignments><field>Status</field><value><stringValue>Nouveau</stringValue></value></inputAssignments>
+        <inputAssignments><field>Type</field><value><stringValue>Maintenance préventive</stringValue></value></inputAssignments>
+        <inputAssignments><field>Score_Risque_Creation__c</field><value><elementReference>$Record.Score_Risque__c</elementReference></value></inputAssignments>
+        <object>Case</object><storeOutputAutomatically>true</storeOutputAutomatically>
     </recordCreates>
     <recordLookups>
-        <name>Get_Open_Panne_Case</name>
-        <label>Get Open Panne Case</label>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <assignNullValuesIfNoRecordsFound>false</assignNullValuesIfNoRecordsFound>
-        <connector>
-            <targetReference>Check_Existing_Panne_Case</targetReference>
-        </connector>
-        <filterLogic>and</filterLogic>
-        <filters>
-            <field>Borne__c</field>
-            <operator>EqualTo</operator>
-            <value>
-                <elementReference>$Record.Id</elementReference>
-            </value>
-        </filters>
-        <filters>
-            <field>IsClosed</field>
-            <operator>EqualTo</operator>
-            <value>
-                <booleanValue>false</booleanValue>
-            </value>
-        </filters>
-        <getFirstRecordOnly>true</getFirstRecordOnly>
-        <object>Case</object>
-        <storeOutputAutomatically>true</storeOutputAutomatically>
+        <name>Get_Open_Case</name><label>Get Open Case</label><locationX>0</locationX><locationY>0</locationY><assignNullValuesIfNoRecordsFound>false</assignNullValuesIfNoRecordsFound>
+        <connector><targetReference>Check_Existing_Case</targetReference></connector><filterLogic>and</filterLogic>
+        <filters><field>Borne__c</field><operator>EqualTo</operator><value><elementReference>$Record.Id</elementReference></value></filters>
+        <filters><field>IsClosed</field><operator>EqualTo</operator><value><booleanValue>false</booleanValue></value></filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly><object>Case</object><storeOutputAutomatically>true</storeOutputAutomatically>
     </recordLookups>
     <start>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <connector>
-            <targetReference>Get_Open_Panne_Case</targetReference>
-        </connector>
-        <doesRequireRecordChangedToMeetCriteria>true</doesRequireRecordChangedToMeetCriteria>
-        <filterLogic>and</filterLogic>
-        <filters>
-            <field>Statut__c</field>
-            <operator>EqualTo</operator>
-            <value>
-                <stringValue>Hors service</stringValue>
-            </value>
-        </filters>
-        <filters>
-            <field>Statut_OCPP__c</field>
-            <operator>EqualTo</operator>
-            <value>
-                <stringValue>Faulted</stringValue>
-            </value>
-        </filters>
-        <object>Borne__c</object>
-        <recordTriggerType>Update</recordTriggerType>
-        <triggerType>RecordAfterSave</triggerType>
+        <locationX>0</locationX><locationY>0</locationY><connector><targetReference>Detecter_Transition</targetReference></connector>
+        <doesRequireRecordChangedToMeetCriteria>false</doesRequireRecordChangedToMeetCriteria><filterLogic>(1 AND 2) OR 3</filterLogic>
+        <filters><field>Statut__c</field><operator>EqualTo</operator><value><stringValue>Hors service</stringValue></value></filters>
+        <filters><field>Statut_OCPP__c</field><operator>EqualTo</operator><value><stringValue>Faulted</stringValue></value></filters>
+        <filters><field>Score_Risque__c</field><operator>GreaterThan</operator><value><numberValue>70</numberValue></value></filters>
+        <object>Borne__c</object><recordTriggerType>Update</recordTriggerType><triggerType>RecordAfterSave</triggerType>
     </start>
     <status>Active</status>
+    <variables><name>Type_Case_A_Creer</name><dataType>String</dataType><isCollection>false</isCollection><isInput>false</isInput><isOutput>false</isOutput></variables>
 </Flow>
