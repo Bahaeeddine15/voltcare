@@ -1,0 +1,5 @@
+{
+  "apiName" : "Mon_compte__c",
+  "type" : "sfdc_cms__route",
+  "path" : "routes"
+}

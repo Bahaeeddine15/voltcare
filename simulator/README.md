@@ -194,6 +194,7 @@ Dans le terminal des bornes, la console interactive accepte :
 ```text
 panne MRK-001 surchauffe
 panne MRK-001 GroundFailure
+recharge MRK-002 CLI-0042 2
 usure MRK-001
 usure MRK-001 stop
 reparer MRK-001
@@ -202,6 +203,8 @@ quitter
 ```
 
 La première commande injecte une surchauffe progressive; la deuxième déclenche directement une panne OCPP. `reparer` remet la borne à `Available` (et arrête son usure), et `etat` affiche l'état des bornes lancées.
+
+`recharge MRK-002 CLI-0042 2` lance tout de suite une session de 2 minutes (0,5 à 120) sur une borne libre, avec le badge donné : c'est ainsi qu'on montre qu'une recharge d'un nouveau client du portail (VC-101) lui est rattachée dès qu'il a enregistré son badge dans « Mon compte ». Sans durée : 2 minutes.
 
 `usure MRK-001` simule une borne usée **sans la mettre en panne** : sa température reste entre 63 et 64,5 °C (juste sous le seuil de panne thermique de 65 °C, plafonnée en charge) et sa tension devient instable. C'est la zone que le modèle d'IA associe aux heures qui précèdent une panne : au calcul de HH:05 qui suit, le score de risque de la borne monte (≈ 55 « Moyen » après une heure, ≈ 85 « Élevé » si les 24 h précédentes étaient déjà chaudes, comme le profil « Élevé » du script `historique-mesures-demo.apex`). La température met environ 15 minutes à monter : activer l'usure au moins 20 minutes avant l'heure pleine. `usure MRK-001 stop` ou `reparer MRK-001` l'arrêtent.
 

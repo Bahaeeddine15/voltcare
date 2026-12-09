@@ -261,6 +261,19 @@ class Borne(ChargePoint):
             LOG.info("[%s] Session %s démarrée (badge %s)", self.code, self.transaction_id, id_tag)
             return self.transaction_id
 
+    async def recharger_avec_badge(self, id_tag: str, duree_s: float) -> bool:
+        """Commande console « recharge » : session immédiate avec un badge donné
+        (démo du portail client : la recharge d'un nouveau client lui est rattachée).
+
+        Renvoie False si la borne est occupée ou en panne (aucune session ouverte).
+        La session s'arrête seule après duree_s, ou plus tôt en cas de panne.
+        """
+        if await self.demarrer_session(id_tag) is None:
+            return False
+        if await self._attendre(duree_s):
+            await self.arreter_session(Reason.local)
+        return True
+
     async def arreter_session(self, raison: str = Reason.local) -> None:
         """StopTransaction → Finishing → Available (sauf en panne)."""
         async with self._verrou:

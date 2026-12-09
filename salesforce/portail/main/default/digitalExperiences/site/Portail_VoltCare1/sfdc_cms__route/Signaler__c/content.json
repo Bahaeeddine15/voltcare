@@ -1,0 +1,12 @@
+{
+  "type" : "sfdc_cms__route",
+  "title" : "Signaler",
+  "contentBody" : {
+    "activeViewId" : "Signaler",
+    "configurationTags" : [ ],
+    "pageAccess" : "UseParent",
+    "routeType" : "custom-signaler",
+    "urlPrefix" : "signaler"
+  },
+  "urlName" : "signaler"
+}

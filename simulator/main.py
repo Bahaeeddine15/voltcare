@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import logging
 import os
+import re
 import signal
 import threading
 from pathlib import Path
@@ -28,6 +29,11 @@ LOG = logging.getLogger("voltcare")
 # Délai maximal global de l'arrêt propre (VC-82 phase 3) : évite de rester
 # bloqué indéfiniment si le CSMS ne répond plus.
 ARRET_TIMEOUT_S = float(os.getenv("ARRET_TIMEOUT_S", "8"))
+
+# Commande « recharge » (VC-101, démo du portail client).
+FORMAT_BADGE = re.compile(r"[A-Z0-9][A-Z0-9-]{2,19}")   # même règle que la page « Mon compte »
+DUREE_RECHARGE_CONSOLE_MIN = 2.0
+_TACHES_CONSOLE: set[asyncio.Task] = set()   # garde une référence aux recharges lancées
 
 
 def choisir_bornes(nombre: int | None, codes: list[str] | None):
@@ -90,6 +96,34 @@ async def _executer_commande(bornes: dict[str, Borne], elements: list[str],
         print(f"Réparation demandée sur {code}.")
         return
 
+    if action == "recharge":
+        if len(elements) not in (3, 4):
+            print("Usage : recharge CODE BADGE [MINUTES]   (ex. recharge MRK-002 CLI-0042 2)")
+            return
+        code, badge = elements[1], elements[2].upper()
+        if not FORMAT_BADGE.fullmatch(badge):
+            print("Badge invalide : 3 à 20 caractères, lettres, chiffres et tirets (ex. CLI-0042).")
+            return
+        try:
+            minutes = float(elements[3]) if len(elements) == 4 else DUREE_RECHARGE_CONSOLE_MIN
+        except ValueError:
+            minutes = -1.0
+        if not 0.5 <= minutes <= 120:
+            print("Durée invalide : entre 0.5 et 120 minutes.")
+            return
+        borne = bornes.get(code)
+        if borne is None:
+            print(f"Borne {code} non connectée.")
+            return
+        if borne.transaction_id is not None or borne.en_panne:
+            print(f"Borne {code} occupée ou en panne : choisir une autre borne (commande « etat »).")
+            return
+        tache = asyncio.create_task(borne.recharger_avec_badge(badge, minutes * 60))
+        _TACHES_CONSOLE.add(tache)
+        tache.add_done_callback(_TACHES_CONSOLE.discard)
+        print(f"Recharge lancée sur {code} avec le badge {badge} pendant {minutes:g} min.")
+        return
+
     if action == "usure":
         arret_usure = len(elements) == 3 and elements[2].lower() == "stop"
         if len(elements) not in (2, 3) or (len(elements) == 3 and not arret_usure):
@@ -112,7 +146,7 @@ async def _executer_commande(bornes: dict[str, Borne], elements: list[str],
             )
         return
 
-    print("Commande inconnue. Utilise : panne, usure, reparer, etat ou quitter.")
+    print("Commande inconnue. Utilise : panne, recharge, usure, reparer, etat ou quitter.")
 
 
 async def console_commandes(bornes: dict[str, Borne], arret: asyncio.Event) -> None:
@@ -126,6 +160,7 @@ async def console_commandes(bornes: dict[str, Borne], arret: asyncio.Event) -> N
     print("Commandes disponibles :")
     print("  panne CODE surchauffe")
     print("  panne CODE CODE_ERREUR")
+    print("  recharge CODE BADGE [MINUTES]  (session immédiate avec ce badge, 2 min par défaut)")
     print("  usure CODE        (chauffe sous le seuil de panne : le score de risque monte)")
     print("  usure CODE stop")
     print("  reparer CODE")
