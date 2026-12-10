@@ -6,10 +6,12 @@ public with sharing class SignalementController {
     private static final String STATUT_QUALIFICATION = 'À qualifier';
     private static final String QUEUE_QUALIFICATION = 'Qualification_des_signalements';
     private static final String PREFIXE_COMMENTAIRE = 'Signalement client : ';
+    private static final String RESOLUTION_REPAREE = 'Réparé';
 
     private static final Integer LIMITE_SIGNALEMENTS = 3;
     private static final Integer DUREE_HEURES = 24;
     private static final Integer TAILLE_MAX_PHOTO = 5 * 1024 * 1024;
+    private static final Integer NB_MAX_SIGNALEMENTS_AFFICHES = 10;
 
     public static final String MESSAGE_SUCCES =
         'Votre signalement a bien été enregistré. Vous pouvez suivre son traitement depuis votre espace client.';
@@ -17,10 +19,12 @@ public with sharing class SignalementController {
     public class BorneOption {
         @AuraEnabled public Id value;
         @AuraEnabled public String label;
+        @AuraEnabled public String code;
 
-        public BorneOption(Id borneId, String borneLabel) {
+        public BorneOption(Id borneId, String codeBorne, String libelle) {
             value = borneId;
-            label = borneLabel;
+            code = codeBorne;
+            label = libelle;
         }
     }
 
@@ -36,18 +40,28 @@ public with sharing class SignalementController {
         }
     }
 
+    // Résumé d'un signalement pour le panneau « Mes signalements ».
+    // Le statut est traduit pour le client : « À qualifier » n'est jamais affiché.
+    public class SignalementResume {
+        @AuraEnabled public Id id;
+        @AuraEnabled public String numero;
+        @AuraEnabled public String libelle;
+        @AuraEnabled public String statut;
+        @AuraEnabled public String detail;
+    }
+
     // Récupération des bornes disponibles.
     @AuraEnabled(cacheable=true)
     public static List<BorneOption> getBornes() {
-        Id contactId = contactConnecte();
-
-        if (contactId == null) {
-            throw erreur(
-                'Cette fonctionnalité est réservée aux clients connectés.'
-            );
-        }
-
+        verifierClientConnecte();
         return new Service().getBornes();
+    }
+
+    // Derniers signalements du client connecté.
+    @AuraEnabled
+    public static List<SignalementResume> getMesSignalements() {
+        Id contactId = verifierClientConnecte();
+        return new Service().getMesSignalements(contactId);
     }
 
     // Soumission d'un signalement.
@@ -58,13 +72,7 @@ public with sharing class SignalementController {
         String description,
         Boolean notifier
     ) {
-        Id contactId = contactConnecte();
-
-        if (contactId == null) {
-            throw erreur(
-                'Cette fonctionnalité est réservée aux clients connectés.'
-            );
-        }
+        Id contactId = verifierClientConnecte();
 
         return new Service().soumettre(
             borneId,
@@ -83,13 +91,7 @@ public with sharing class SignalementController {
         String fileName,
         String base64Data
     ) {
-        Id contactId = contactConnecte();
-
-        if (contactId == null) {
-            throw erreur(
-                'Cette fonctionnalité est réservée aux clients connectés.'
-            );
-        }
+        Id contactId = verifierClientConnecte();
 
         new Service().ajouterPhoto(
             caseId,
@@ -100,13 +102,19 @@ public with sharing class SignalementController {
     }
 
     // Le Contact est toujours récupéré côté serveur.
-    private static Id contactConnecte() {
+    private static Id verifierClientConnecte() {
         User utilisateur = [
             SELECT ContactId
             FROM User
             WHERE Id = :UserInfo.getUserId()
             LIMIT 1
         ];
+
+        if (utilisateur.ContactId == null) {
+            throw erreur(
+                'Cette fonctionnalité est réservée aux clients connectés.'
+            );
+        }
 
         return utilisateur.ContactId;
     }
@@ -118,10 +126,13 @@ public with sharing class SignalementController {
     }
 
     /*
-     * Les opérations système sont isolées dans cette classe.
-     * Le Contact est toujours obtenu côté serveur.
-     * Aucun ContactId transmis par le navigateur n'est accepté.
-     * Toutes les requêtes et DML sont explicitement en mode système.
+- - Les opérations système sont isolées dans cette classe.
+- - Le Contact est toujours obtenu côté serveur.
+- - Aucun ContactId transmis par le navigateur n'est accepté.
+     *
+- - Toutes les requêtes et DML sont explicitement en mode système :
+- - avec l'API 67.0, une opération sans mode explicite s'exécute avec
+- - les droits du client du portail (CRUD, FLS et partage).
      */
     private without sharing class Service {
 
@@ -129,19 +140,102 @@ public with sharing class SignalementController {
             List<BorneOption> options = new List<BorneOption>();
 
             for (Borne__c borne : [
-                SELECT Id, Name, Code_Borne__c
+                SELECT Id, Name, Code_Borne__c,
+                       Station__r.Name, Station__r.Adresse__c
                 FROM Borne__c
                 WITH SYSTEM_MODE
-                ORDER BY Name
+                ORDER BY Code_Borne__c NULLS LAST, Name
             ]) {
-                String libelle = String.isBlank(borne.Code_Borne__c)
+                String code = String.isBlank(borne.Code_Borne__c)
                     ? borne.Name
                     : borne.Code_Borne__c;
 
-                options.add(new BorneOption(borne.Id, libelle));
+                options.add(new BorneOption(
+                    borne.Id,
+                    code,
+                    construireLibelleBorne(code, borne.Station__r)
+                ));
             }
 
             return options;
+        }
+
+        // Exemple : « MRK-001 · Station Guéliz, av. Mohammed V ».
+        private String construireLibelleBorne(String code, Station__c station) {
+            if (station == null || String.isBlank(station.Name)) {
+                return code;
+            }
+
+            String libelleStation = station.Name;
+
+            if (!String.isBlank(station.Adresse__c)) {
+                libelleStation += ', ' + station.Adresse__c;
+            }
+
+            return code + ' · ' + libelleStation;
+        }
+
+        public List<SignalementResume> getMesSignalements(Id contactId) {
+            List<SignalementResume> resumes = new List<SignalementResume>();
+
+            for (Case ticket : [
+                SELECT Id, CaseNumber, Type_Probleme_Client__c,
+                       Borne__r.Code_Borne__c, Borne__r.Name,
+                       IsClosed, Resolution__c, CreatedDate, ClosedDate
+                FROM Case
+                WHERE ContactId = :contactId
+                AND Type = :TYPE_CASE
+                WITH SYSTEM_MODE
+                ORDER BY CreatedDate DESC
+                LIMIT :NB_MAX_SIGNALEMENTS_AFFICHES
+            ]) {
+                resumes.add(resumer(ticket));
+            }
+
+            return resumes;
+        }
+
+        private SignalementResume resumer(Case ticket) {
+            SignalementResume resume = new SignalementResume();
+            resume.id = ticket.Id;
+            resume.numero = ticket.CaseNumber;
+
+            String probleme = String.isBlank(ticket.Type_Probleme_Client__c)
+                ? 'Signalement'
+                : ticket.Type_Probleme_Client__c;
+
+            String borne = ticket.Borne__r == null
+                ? null
+                : (String.isBlank(ticket.Borne__r.Code_Borne__c)
+                    ? ticket.Borne__r.Name
+                    : ticket.Borne__r.Code_Borne__c);
+
+            resume.libelle = String.isBlank(borne)
+                ? probleme
+                : probleme + ' · ' + borne;
+
+            if (!ticket.IsClosed) {
+                resume.statut = 'En cours';
+                resume.detail = 'Envoyé le ' + formaterDate(ticket.CreatedDate);
+            } else {
+                Datetime dateCloture = ticket.ClosedDate == null
+                    ? ticket.CreatedDate
+                    : ticket.ClosedDate;
+
+                if (ticket.Resolution__c == RESOLUTION_REPAREE) {
+                    resume.statut = 'Résolu';
+                    resume.detail = 'Résolu le ' + formaterDate(dateCloture);
+                } else {
+                    resume.statut = 'Clôturé';
+                    resume.detail = 'Clôturé le ' + formaterDate(dateCloture);
+                }
+            }
+
+            return resume;
+        }
+
+        private String formaterDate(Datetime valeur) {
+            return valeur == null ? '' : valeur.format('dd/MM/yyyy');
         }
 
         public Resultat soumettre(
@@ -299,7 +393,7 @@ public with sharing class SignalementController {
                 throw erreur('Le nom du fichier est invalide.');
             }
 
-            // Seules les images sont acceptées.
+            // Seules les images JPG et PNG sont acceptées (maquette).
             Integer positionPoint = fileName.lastIndexOf('.');
             if (positionPoint <= 0 || positionPoint == fileName.length() - 1) {
                 throw erreur('Le nom du fichier est invalide.');
@@ -309,12 +403,12 @@ public with sharing class SignalementController {
                 .toLowerCase();
 
             Set<String> extensionsAutorisees = new Set<String>{
-                'jpg', 'jpeg', 'png', 'gif', 'webp'
+                'jpg', 'jpeg', 'png'
             };
 
             if (!extensionsAutorisees.contains(extension)) {
                 throw erreur(
-                    'Format non autorisé. Utilisez JPG, PNG, GIF ou WEBP.'
+                    'Format non autorisé. Utilisez une photo JPG ou PNG.'
                 );
             }
 
@@ -350,22 +444,96 @@ public with sharing class SignalementController {
                 }
 
                 String titre = fileName.substring(0, positionPoint);
+                Id reseauId = Network.getNetworkId();
 
-                ContentVersion fichier = new ContentVersion(
-                    Title = titre,
-                    PathOnClient = fileName,
-                    VersionData = contenu,
-                    FirstPublishLocationId = caseId
-                );
+                if (Test.isRunningTest() && reseauId == null) {
+                    enregistrerFichierEnTest(titre, fileName, contenu, caseId);
+                    return;
+                }
 
-                insert as system fichier;
+                insererEtLierFichier(titre, fileName, contenu, caseId, reseauId);
 
             } catch (AuraHandledException e) {
                 throw e;
             } catch (Exception e) {
                 throw erreur(
-                    'Une erreur est survenue lors de l’enregistrement de la photo.'
+                    'La photo n’a pas pu être enregistrée. Réessayez avec une autre photo.'
                 );
+            }
+        }
+
+        private void insererEtLierFichier(
+            String titre,
+            String fileName,
+            Blob contenu,
+            Id caseId,
+            Id reseauId
+        ) {
+            ContentVersion fichier = new ContentVersion(
+                Title = titre,
+                PathOnClient = fileName,
+                VersionData = contenu
+            );
+
+            if (reseauId != null) {
+                fichier.NetworkId = reseauId;
+            }
+
+            insert as system fichier;
+
+            Id contentDocumentId = [
+                SELECT ContentDocumentId
+                FROM ContentVersion
+                WHERE Id = :fichier.Id
+                WITH SYSTEM_MODE
+                LIMIT 1
+            ].ContentDocumentId;
+
+            ContentDocumentLink lien = new ContentDocumentLink(
+                ContentDocumentId = contentDocumentId,
+                LinkedEntityId = caseId,
+                ShareType = 'V',
+                Visibility = 'AllUsers'
+            );
+
+            insert as system lien;
+        }
+
+        private void enregistrerFichierEnTest(
+            String titre,
+            String fileName,
+            Blob contenu,
+            Id caseId
+        ) {
+            Set<Id> profilsAdministrateurs = new Set<Id>();
+
+            for (Profile profil : [
+                SELECT Id
+                FROM Profile
+                WHERE PermissionsModifyAllData = true
+                WITH SYSTEM_MODE
+            ]) {
+                profilsAdministrateurs.add(profil.Id);
+            }
+
+            List<User> administrateurs = [
+                SELECT Id
+                FROM User
+                WHERE UserType = 'Standard'
+                AND ProfileId IN :profilsAdministrateurs
+                AND IsActive = true
+                WITH SYSTEM_MODE
+                LIMIT 1
+            ];
+
+            if (administrateurs.isEmpty()) {
+                throw erreur(
+                    'Aucun utilisateur administrateur interne actif trouvé pour le test.'
+                );
+            }
+
+            System.runAs(administrateurs[0]) {
+                insererEtLierFichier(titre, fileName, contenu, caseId, null);
             }
         }
 

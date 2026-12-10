@@ -1,4 +1,3 @@
-
 @IsTest
 private class SignalementControllerTest {
 
@@ -7,6 +6,10 @@ private class SignalementControllerTest {
 
     private static final String TYPE_PROBLEME =
         'La recharge ne démarre pas';
+
+    // Image PNG de 1 × 1 pixel.
+    private static final String PNG_BASE64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
     @TestSetup
     static void preparer() {
@@ -101,6 +104,10 @@ private class SignalementControllerTest {
         }
     }
 
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
     private static User utilisateur(String alias, Id profilId) {
         return new User(
             Alias = alias,
@@ -147,27 +154,45 @@ private class SignalementControllerTest {
         ].Id;
     }
 
-        private static Borne__c creerBorne(Boolean joignable) {
-            String suffixe = String.valueOf(
-                Math.mod(DateTime.now().getTime(), 1000000000)
-            );
+    private static Borne__c creerBorne(Boolean joignable) {
+        String suffixe = String.valueOf(
+            Math.mod(DateTime.now().getTime(), 1000000000)
+        );
 
-            Station__c station = TestDataFactory.creerStation(
-                'ST-' + suffixe,
-                'Marrakech',
-                null
-            );
+        Station__c station = TestDataFactory.creerStation(
+            'ST-' + suffixe,
+            'Marrakech',
+            null
+        );
 
-            Borne__c borne = TestDataFactory.creerBorne(
-                'B-' + suffixe,
-                station.Id
-            );
+        Borne__c borne = TestDataFactory.creerBorne(
+            'B-' + suffixe,
+            station.Id
+        );
 
-            borne.Joignable__c = joignable;
-            update as system borne;
+        borne.Joignable__c = joignable;
+        update as system borne;
 
-            return borne;
-        }
+        return borne;
+    }
+
+    private static Case signalementDuClient(
+        User clientPortail,
+        Borne__c borne,
+        String statut
+    ) {
+        return new Case(
+            Subject = 'Signalement existant',
+            Status = statut,
+            Origin = 'Portail client',
+            Priority = 'Low',
+            Type = 'Signalement',
+            ContactId = clientPortail.ContactId,
+            Borne__c = borne.Id,
+            Type_Probleme_Client__c = TYPE_PROBLEME,
+            OwnerId = queueQualification()
+        );
+    }
 
     private static String soumettreEtCapturerErreur(Id borneId) {
         try {
@@ -183,6 +208,66 @@ private class SignalementControllerTest {
 
         return null;
     }
+
+    private static String ajouterPhotoEtCapturerErreur(
+        Id caseId,
+        String nomFichier
+    ) {
+        try {
+            SignalementController.ajouterPhoto(caseId, nomFichier, PNG_BASE64);
+        } catch (AuraHandledException e) {
+            return e.getMessage();
+        }
+
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // Liste des bornes
+    // ------------------------------------------------------------------
+
+    @IsTest
+    static void getBornesAfficheLeCodeEtLaStation() {
+        User clientPortail = client();
+        if (clientPortail == null) {
+            return;
+        }
+
+        Borne__c borne = creerBorne(true);
+
+        Borne__c lue = [
+            SELECT Code_Borne__c, Station__r.Name
+            FROM Borne__c
+            WHERE Id = :borne.Id
+        ];
+
+        List<SignalementController.BorneOption> options;
+
+        System.runAs(clientPortail) {
+            Test.startTest();
+            options = SignalementController.getBornes();
+            Test.stopTest();
+        }
+
+        Boolean trouvee = false;
+
+        for (SignalementController.BorneOption option : options) {
+            if (option.value == borne.Id) {
+                trouvee = true;
+                System.assertEquals(lue.Code_Borne__c, option.code);
+                System.assertEquals(
+                    lue.Code_Borne__c + ' · ' + lue.Station__r.Name,
+                    option.label
+                );
+            }
+        }
+
+        System.assert(trouvee, 'La borne doit être proposée au client.');
+    }
+
+    // ------------------------------------------------------------------
+    // Création du ticket et crédibilité
+    // ------------------------------------------------------------------
 
     @IsTest
     static void signalementCredibleCreeTicketNouveau() {
@@ -230,6 +315,45 @@ private class SignalementControllerTest {
     }
 
     @IsTest
+    static void sessionRecenteRendLeSignalementCredible() {
+        User clientPortail = client();
+        if (clientPortail == null) {
+            return;
+        }
+
+        // Borne joignable, sans erreur ni risque : seule la session compte.
+        Borne__c borne = creerBorne(true);
+
+        Contact contact = contactClient();
+        contact.Badge_RFID__c = 'CLI-SIG-0001';
+        update contact;
+
+        TestDataFactory.creerSession(borne, contact, 4242);
+
+        SignalementController.Resultat resultat;
+
+        System.runAs(clientPortail) {
+            Test.startTest();
+            resultat = SignalementController.soumettre(
+                borne.Id,
+                TYPE_PROBLEME,
+                'La recharge s’est arrêtée après quelques minutes.',
+                false
+            );
+            Test.stopTest();
+        }
+
+        Case ticket = [
+            SELECT Status, Priority
+            FROM Case
+            WHERE Id = :resultat.caseId
+        ];
+
+        System.assertEquals('Nouveau', ticket.Status);
+        System.assertEquals('Medium', ticket.Priority);
+    }
+
+    @IsTest
     static void signalementNonCredibleEstMisEnQualification() {
         User clientPortail = client();
         if (clientPortail == null) {
@@ -265,6 +389,11 @@ private class SignalementControllerTest {
         System.assertEquals('Low', ticket.Priority);
         System.assertEquals(queueQualification(), ticket.OwnerId);
         System.assertEquals(false, resultat.ticketExistant);
+        System.assertEquals(
+            SignalementController.MESSAGE_SUCCES,
+            resultat.message,
+            'Le client reçoit le même message, crédible ou non.'
+        );
     }
 
     @IsTest
@@ -302,6 +431,10 @@ private class SignalementControllerTest {
 
         System.assertEquals(true, resultat.ticketExistant);
         System.assertEquals(ticketExistant.Id, resultat.caseId);
+        System.assertEquals(
+            SignalementController.MESSAGE_SUCCES,
+            resultat.message
+        );
 
         List<CaseComment> commentaires = [
             SELECT Id, CommentBody, IsPublished
@@ -317,6 +450,10 @@ private class SignalementControllerTest {
         );
         System.assertEquals(true, commentaires[0].IsPublished);
     }
+
+    // ------------------------------------------------------------------
+    // Anti-abus
+    // ------------------------------------------------------------------
 
     @IsTest
     static void doublonOuvertSurMemeBorneEstRefuse() {
@@ -391,6 +528,163 @@ private class SignalementControllerTest {
             message
         );
     }
+
+    // ------------------------------------------------------------------
+    // Mes signalements
+    // ------------------------------------------------------------------
+
+    @IsTest
+    static void mesSignalementsNeReveleNiLeTriNiLesTicketsDesAutres() {
+        User clientPortail = client();
+        if (clientPortail == null) {
+            return;
+        }
+
+        Borne__c borne = creerBorne(true);
+
+        Case aQualifier = signalementDuClient(clientPortail, borne, 'À qualifier');
+
+        Case ticketSansClient = new Case(
+            Subject = 'Intervention sur la borne',
+            Status = 'À qualifier',
+            Origin = 'Portail client',
+            Priority = 'Low',
+            Type = 'Signalement',
+            OwnerId = queueQualification(),
+            Borne__c = borne.Id
+        );
+
+        insert new List<Case>{ aQualifier, ticketSansClient };
+
+        List<SignalementController.SignalementResume> liste;
+
+        System.runAs(clientPortail) {
+            Test.startTest();
+            liste = SignalementController.getMesSignalements();
+            Test.stopTest();
+        }
+
+        System.assertEquals(1, liste.size(), 'Seuls les signalements du client');
+        System.assertEquals(aQualifier.Id, liste[0].id);
+        System.assertEquals('En cours', liste[0].statut, '« À qualifier » n’est jamais affiché');
+        System.assert(liste[0].libelle.startsWith(TYPE_PROBLEME));
+        System.assert(liste[0].detail.startsWith('Envoyé le '));
+    }
+
+    @IsTest
+    static void mesSignalementsAfficheResoluApresReparation() {
+        User clientPortail = client();
+        if (clientPortail == null) {
+            return;
+        }
+
+        Borne__c borne = creerBorne(true);
+
+        Case repare = signalementDuClient(clientPortail, borne, 'Clôturé');
+        repare.Resolution__c = 'Réparé';
+        insert repare;
+
+        List<SignalementController.SignalementResume> liste;
+
+        System.runAs(clientPortail) {
+            Test.startTest();
+            liste = SignalementController.getMesSignalements();
+            Test.stopTest();
+        }
+
+        System.assertEquals(1, liste.size());
+        System.assertEquals('Résolu', liste[0].statut);
+        System.assert(liste[0].detail.startsWith('Résolu le '));
+    }
+
+    // ------------------------------------------------------------------
+    // Photo
+    // ------------------------------------------------------------------
+
+    @IsTest
+    static void photoEstJointeAuTicketDuClient() {
+        User clientPortail = client();
+        if (clientPortail == null) {
+            return;
+        }
+
+        Borne__c borne = creerBorne(true);
+        Case ticket = signalementDuClient(clientPortail, borne, 'À qualifier');
+        insert ticket;
+
+        System.runAs(clientPortail) {
+            Test.startTest();
+            SignalementController.ajouterPhoto(ticket.Id, 'borne.png', PNG_BASE64);
+            Test.stopTest();
+        }
+
+        System.assertEquals(
+            1,
+            [SELECT COUNT() FROM ContentDocumentLink WHERE LinkedEntityId = :ticket.Id]
+        );
+    }
+
+    @IsTest
+    static void photoRefuseeSurLeTicketDunAutreClient() {
+        User clientPortail = client();
+        if (clientPortail == null) {
+            return;
+        }
+
+        Borne__c borne = creerBorne(true);
+
+        Case ticketSansClient = new Case(
+            Subject = 'Intervention sur la borne',
+            Status = 'À qualifier',
+            Origin = 'Portail client',
+            Priority = 'Low',
+            OwnerId = queueQualification(),
+            Borne__c = borne.Id
+        );
+        insert ticketSansClient;
+
+        String message;
+
+        System.runAs(clientPortail) {
+            Test.startTest();
+            message = ajouterPhotoEtCapturerErreur(ticketSansClient.Id, 'borne.png');
+            Test.stopTest();
+        }
+
+        System.assertEquals(
+            'Vous ne pouvez pas joindre une photo à ce ticket.',
+            message
+        );
+    }
+
+    @IsTest
+    static void photoAuFormatNonAutoriseEstRefusee() {
+        User clientPortail = client();
+        if (clientPortail == null) {
+            return;
+        }
+
+        Borne__c borne = creerBorne(true);
+        Case ticket = signalementDuClient(clientPortail, borne, 'À qualifier');
+        insert ticket;
+
+        String message;
+
+        System.runAs(clientPortail) {
+            Test.startTest();
+            message = ajouterPhotoEtCapturerErreur(ticket.Id, 'document.pdf');
+            Test.stopTest();
+        }
+
+        System.assertEquals(
+            'Format non autorisé. Utilisez une photo JPG ou PNG.',
+            message
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Accès
+    // ------------------------------------------------------------------
 
     @IsTest
     static void fonctionnaliteReserveeAuxClientsConnectes() {

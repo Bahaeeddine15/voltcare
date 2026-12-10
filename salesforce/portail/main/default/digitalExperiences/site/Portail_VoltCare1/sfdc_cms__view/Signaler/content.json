@@ -22,11 +22,9 @@
           "children" : [ {
             "children" : [ {
               "attributes" : {
-                "description" : "Le signalement d'un problème sur une borne arrive très bientôt (VC-104).",
-                "dxpStyle" : { },
-                "titre" : "Signaler un problème"
+                "dxpStyle" : { }
               },
-              "definition" : "c:pageAVenir",
+              "definition" : "c:signalement",
               "id" : "c1781bd1-a9f9-40a3-9429-9684574be16a",
               "type" : "component"
             } ],
