@@ -4,6 +4,10 @@
         <apexClass>MonCompteController</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <classAccesses>
+        <apexClass>SignalementController</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <description>Définit les accès du client aux stations, bornes et incidents. VC-101 : page « Mon compte » (MonCompteController). Attribué automatiquement à l'inscription (VoltCareSelfRegHandler).</description>
     <fieldPermissions>
         <editable>false</editable>
