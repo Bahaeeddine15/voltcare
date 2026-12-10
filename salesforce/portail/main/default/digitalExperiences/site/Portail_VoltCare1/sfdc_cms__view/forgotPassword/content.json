@@ -36,10 +36,10 @@
                 "cancelButtonLabel" : "Cancel",
                 "checkEmailUrl" : "./CheckPasswordResetEmail",
                 "dxpStyle" : { },
-                "instructionsLabel" : "To reset your password, enter your username. We'll send a reset-password link to the email address associated with your account.",
+                "instructionsLabel" : "Pour réinitialiser votre mot de passe, saisissez votre adresse email. Nous vous enverrons un lien de réinitialisation.",
                 "submitButtonLabel" : "Reset",
                 "titleLabel" : "Forgot your password?",
-                "usernameLabel" : "Username"
+                "usernameLabel" : "Adresse email"
               },
               "definition" : "community_login:forgotPassword",
               "id" : "5369ee2e-e8a0-438e-b491-b6eac4593339",

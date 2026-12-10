@@ -254,6 +254,13 @@ reparer MRK-001
 
 **Salesforce :** retour à « Disponible » / `Available`.
 
+**Clôture du ticket (VC-99) — toujours dans cet ordre :**
+
+1. `reparer MRK-001` dans le simulateur **d'abord** : la borne renvoie `Available`.
+2. **Puis** clôturer le ticket « Panne » dans Salesforce (Statut « Clôturé », Résolution « Réparé » obligatoire) : le flow `Cloture_Intervention` remet la borne « Disponible ».
+
+Dans l'ordre inverse, Salesforce affiche la borne « Disponible » alors que le simulateur la garde en `Faulted` (`Statut_OCPP__c` reste « Faulted » jusqu'au prochain statut envoyé).
+
 ### 5:00 — Borne injoignable (facultatif, 3 minutes)
 
 Arrêter une seule borne n'est pas possible depuis la console ; pour le montrer, arrêter le simulateur (`quitter`) sans arrêter la passerelle, attendre 3 minutes : les bornes passent *Joignable* = faux (leur statut ne change pas). Au redémarrage du simulateur, elles redeviennent joignables.

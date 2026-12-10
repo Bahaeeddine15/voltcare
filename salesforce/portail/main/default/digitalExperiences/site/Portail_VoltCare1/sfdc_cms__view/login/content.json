@@ -41,7 +41,7 @@
                 "selfRegisterLabel" : "Not a member?",
                 "selfRegisterUrl" : "/SelfRegister",
                 "startUrl" : "",
-                "usernameLabel" : "Username"
+                "usernameLabel" : "Adresse email"
               },
               "definition" : "community_login:loginForm",
               "id" : "43cb4d80-999a-42cb-8834-d32ce2359d19",

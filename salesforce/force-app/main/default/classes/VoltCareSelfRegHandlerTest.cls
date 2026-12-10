@@ -46,12 +46,16 @@ private class VoltCareSelfRegHandlerTest {
         }
         VoltCareSelfRegHandler.creerSansSite = true;
 
+        // Email unique : le nom d'utilisateur (= l'email) doit être libre sur tout Salesforce.
+        String emailSaisi = ' Nadia.Client.' + System.currentTimeMillis() + '@VoltCare-Test.EXAMPLE ';
+        String emailAttendu = emailSaisi.trim().toLowerCase();
+
         Id userId;
         System.runAs(proprietaire) {
             Test.startTest();
             try {
                 userId = new VoltCareSelfRegHandler().createUser(
-                    null, null, attributs(' Nadia.Client@Example.COM ', 'Nadia', 'El Idrissi'), null
+                    null, null, attributs(emailSaisi, 'Nadia', 'El Idrissi'), null
                 );
             } catch (DmlException e) {
                 // Pas encore de site actif avec le profil VoltCare Client comme membre (org sans portail).
@@ -69,8 +73,8 @@ private class VoltCareSelfRegHandlerTest {
                    LanguageLocaleKey, TimeZoneSidKey
             FROM User WHERE Id = :userId
         ];
-        System.assertEquals('nadia.client@example.com', cree.Email);
-        System.assertEquals('nadia.client@example.com' + VoltCareSelfRegHandler.SUFFIXE_USERNAME, cree.Username);
+        System.assertEquals(emailAttendu, cree.Email);
+        System.assertEquals(emailAttendu, cree.Username, 'Le client se connecte avec son email');
         System.assertEquals(VoltCareSelfRegHandler.NOM_PROFIL_CLIENT, cree.Profile.Name);
         System.assertEquals(compte.Id, cree.Contact.AccountId, 'Contact du compte « Clients VoltCare »');
         System.assertEquals('El Idrissi', cree.Contact.LastName);
@@ -88,7 +92,7 @@ private class VoltCareSelfRegHandlerTest {
         User u = VoltCareSelfRegHandler.construireUtilisateur(profilId, attributs('Omar.Tazi@Example.com', 'Omar', 'Tazi'));
 
         System.assertEquals(profilId, u.ProfileId);
-        System.assertEquals('omar.tazi@example.com.voltcare', u.Username);
+        System.assertEquals('omar.tazi@example.com', u.Username, 'Nom d\'utilisateur = email');
         System.assertEquals('otazi', u.Alias);
         System.assert(u.Alias.length() <= 8);
         System.assert(u.CommunityNickname.startsWith('omar.tazi_'), u.CommunityNickname);
@@ -116,6 +120,27 @@ private class VoltCareSelfRegHandlerTest {
         } catch (VoltCareSelfRegHandler.InscriptionException e) {
             System.assert(e.getMessage().contains('email'), e.getMessage());
         }
+    }
+
+    @IsTest
+    static void emailDejaUtiliseRefuse() {
+        User proprietaire = proprietaireAvecRole();
+        // Libre : aucune exception.
+        VoltCareSelfRegHandler.verifierEmailLibre('personne.' + System.currentTimeMillis() + '@voltcare-test.example');
+        try {
+            VoltCareSelfRegHandler.verifierEmailLibre(proprietaire.Username);
+            System.assert(false, 'Exception attendue');
+        } catch (VoltCareSelfRegHandler.InscriptionException e) {
+            System.assertEquals(VoltCareSelfRegHandler.MESSAGE_EMAIL_PRIS, e.getMessage());
+        }
+    }
+
+    @IsTest
+    static void detectionUsernameDejaPris() {
+        System.assert(VoltCareSelfRegHandler.estUsernameDejaPris(
+            new VoltCareSelfRegHandler.InscriptionException('DUPLICATE_USERNAME, Duplicate Username.')));
+        System.assert(!VoltCareSelfRegHandler.estUsernameDejaPris(
+            new VoltCareSelfRegHandler.InscriptionException('Mot de passe trop court')));
     }
 
     @IsTest

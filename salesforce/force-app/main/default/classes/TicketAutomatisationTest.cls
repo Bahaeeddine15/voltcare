@@ -88,4 +88,35 @@ private class TicketAutomatisationTest {
         System.assertEquals(queue.Id, c.OwnerId);
         System.assertEquals(0, NotificationTicketHandler.evenementsPubliesPourTest.size(), 'Une file ne doit pas recevoir d’événement de réaffectation.');
     }
+    @IsTest static void signalementAQualifierResteDansLaFile() {
+        // VC-104 : un signalement peu crédible est créé « À qualifier » dans la file de
+        // qualification ; Affectation ne doit pas le donner au technicien de la station.
+        Fixture f = fixture('QUALI', false);
+        Group queue = [SELECT Id FROM Group WHERE DeveloperName='Qualification_des_signalements' AND Type='Queue' LIMIT 1];
+        Case c = new Case(Subject='Signalement', Type='Signalement', Origin='Portail client', Status='À qualifier', Priority='Low', Borne__c=f.borne.Id, OwnerId=queue.Id);
+        insert c;
+        c = [SELECT OwnerId FROM Case WHERE Id=:c.Id];
+        System.assertEquals(queue.Id, c.OwnerId, 'Le signalement à qualifier reste dans la file');
+
+        Case credible = new Case(Subject='Signalement crédible', Type='Signalement', Origin='Portail client', Status='Nouveau', Priority='Medium', Borne__c=f.borne.Id);
+        insert credible;
+        credible = [SELECT OwnerId FROM Case WHERE Id=:credible.Id];
+        System.assertEquals(f.tech.Id, credible.OwnerId, 'Un signalement crédible va au technicien');
+    }
+    @IsTest static void echecDePublicationJournaliseSansBloquer() {
+        List<Notification_Ticket__e> evenements = new List<Notification_Ticket__e>{
+            new Notification_Ticket__e(Type_Notification__c='REAFFECTATION', Case_Id__c='500000000000001'),
+            new Notification_Ticket__e(Type_Notification__c='REAFFECTATION', Case_Id__c='500000000000002')
+        };
+        List<Database.SaveResult> resultats = (List<Database.SaveResult>) JSON.deserialize(
+            '[{"success":true},{"success":false,"errors":[{"message":"Bus indisponible","statusCode":"UNKNOWN_EXCEPTION"}]}]',
+            List<Database.SaveResult>.class
+        );
+        NotificationTicketHandler.journaliserEchecs(evenements, resultats);
+        List<Integration_Log__c> journaux = [SELECT Niveau__c, Message__c, Contenu__c FROM Integration_Log__c WHERE Type_Evenement__c=:NotificationTicketHandler.TYPE_JOURNAL];
+        System.assertEquals(1, journaux.size(), 'Un journal par échec');
+        System.assertEquals('ERREUR', journaux[0].Niveau__c);
+        System.assert(journaux[0].Message__c.contains('500000000000002'), journaux[0].Message__c);
+        System.assert(journaux[0].Contenu__c.contains('Bus indisponible'), journaux[0].Contenu__c);
+    }
 }

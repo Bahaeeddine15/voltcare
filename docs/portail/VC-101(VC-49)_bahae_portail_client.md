@@ -136,6 +136,23 @@ sf data query --target-org voltcare-demo --query "SELECT Name, Borne__r.Code_Bor
 
 La session de MRK-002 a pour client le nouveau Contact.
 
+## Connexion avec l'adresse email
+
+La page de connexion Salesforce demande un **nom d'utilisateur**. Le handler d'inscription
+utilise donc l'**adresse email telle quelle** comme nom d'utilisateur : le client se connecte
+avec son email, et le champ s'appelle « Adresse email » sur les pages *Login* et *Forgot Password*.
+
+Un nom d'utilisateur est unique sur tout Salesforce : si l'email est déjà pris (dans l'org ou
+dans une autre org Salesforce), l'inscription affiche « Un compte existe déjà avec cette adresse
+email… ». Le client utilise alors une autre adresse.
+
+Clients inscrits avant ce changement (nom d'utilisateur `email.voltcare`) : remettre l'email
+comme nom d'utilisateur.
+
+```powershell
+sf data update record --target-org voltcare-demo --sobject User --where "Username='<email>.voltcare'" --values "Username='<email>'"
+```
+
 ## Erreurs fréquentes
 
 | Symptôme | Cause | Correction |
@@ -146,4 +163,5 @@ La session de MRK-002 a pour client le nouveau Contact.
 | Inscription : limite de licences | 5 utilisateurs *Customer Community Login* au plus sur l'org | Désactiver un client de test (Setup → *Users*) |
 | « Mon compte » : « Cette page est réservée aux clients… » | Connecté avec un utilisateur interne | Tester avec un compte client du portail |
 | « Mon compte » ne s'affiche pas (erreur Apex) | Permission set `VoltCare_Client` non attribué (client créé avant ce ticket) | `sf org assign permset --name VoltCare_Client --on-behalf-of <username du client> --target-org voltcare-demo` |
+| Inscription : « Un compte existe déjà avec cette adresse email » | L'email sert déjà de nom d'utilisateur (dans l'org ou une autre org Salesforce) | Se connecter avec cet email, ou s'inscrire avec une autre adresse |
 | La session n'a pas de client | Badge saisi différent de celui de la recharge, ou recharge lancée **avant** d'enregistrer le badge | Le rattachement se fait au début de la session |
