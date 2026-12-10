@@ -1,0 +1,58 @@
+﻿<template>
+    <lightning-card title="Signaler un problème" icon-name="utility:warning">
+        <div class="slds-p-around_medium">
+
+            <lightning-combobox
+                name="borne"
+                label="Borne concernée"
+                placeholder="Sélectionner une borne"
+                options={borneOptions}
+                value={borneId}
+                onchange={handleBorneChange}
+                required>
+            </lightning-combobox>
+
+            <lightning-combobox
+                name="typeProbleme"
+                label="Type de problème"
+                placeholder="Sélectionner un problème"
+                options={typeProblemeOptions}
+                value={typeProbleme}
+                onchange={handleTypeChange}
+                required>
+            </lightning-combobox>
+
+            <lightning-textarea
+                name="description"
+                label="Description du problème"
+                value={description}
+                onchange={handleDescriptionChange}
+                required>
+            </lightning-textarea>
+
+            <lightning-input
+                type="file"
+                label="Ajouter une photo"
+                accept="image/*"
+                onchange={handlePhotoChange}>
+            </lightning-input>
+
+            <lightning-input
+                type="checkbox"
+                label="Je souhaite être notifié du suivi de mon signalement"
+                checked={notifierClient}
+                onchange={handleNotifierChange}>
+            </lightning-input>
+
+            <div class="slds-m-top_medium">
+                <lightning-button
+                    label="Envoyer le signalement"
+                    variant="brand"
+                    onclick={handleSubmit}
+                    disabled={isLoading}>
+                </lightning-button>
+            </div>
+
+        </div>
+    </lightning-card>
+</template>
