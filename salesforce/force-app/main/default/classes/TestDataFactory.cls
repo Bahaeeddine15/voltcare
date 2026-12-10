@@ -1,11 +1,28 @@
 /**
- * Fabrique de données de test VoltCare, réutilisée par toutes les classes de test.
- * Références : strategie-tests.md §3.3, dictionnaire-donnees.md v1.3, securite.md v1.1
+ * Fabrique de données de test VoltCare.
+ *
+ * Utilisée par les classes de test Apex pour créer les données métier
+ * et les utilisateurs internes nécessaires aux scénarios.
+ *
+ * Références :
+ * - strategie-tests.md §3.3
+ * - dictionnaire-donnees.md v1.3
+ * - securite.md v1.1
+ *
+ * Important :
+ * - Les méthodes existantes sont conservées pour ne pas casser les tests.
+ * - La création d'un véritable utilisateur Experience Cloud reste dans
+ *   MonCompteControllerTest / SignalementControllerTest, car elle dépend
+ *   du profil VoltCare Client et de l'activation du site Experience Cloud.
  */
 @IsTest
 public class TestDataFactory {
 
     public class TestDataException extends Exception {}
+
+    // ---------------------------------------------------------------------
+    // Constantes
+    // ---------------------------------------------------------------------
 
     public static final String NOM_COMPTE_CLIENTS = 'Clients VoltCare';
 
@@ -14,112 +31,221 @@ public class TestDataFactory {
     public static final String PS_PASSERELLE  = 'VoltCare_Passerelle';
 
     private static final List<String> PROFILS_INTERNES = new List<String>{
-        'VoltCare Interne', 'Minimum Access - Salesforce', 'Standard User'
+        'VoltCare Interne',
+        'Minimum Access - Salesforce',
+        'Standard User'
     };
+
     private static final List<String> PROFILS_PASSERELLE = new List<String>{
         'Minimum Access - API Only Integrations'
     };
 
-    // Rôles créés une seule fois par transaction : Responsable > Technicien
+    // Rôles créés une seule fois par transaction : Responsable > Technicien.
     private static Id roleResponsableId;
     private static Id roleTechnicienId;
 
-    // ------------------------------------------------------------------
-    // Clients
-    // ------------------------------------------------------------------
+    // ---------------------------------------------------------------------
+    // Clients et comptes
+    // ---------------------------------------------------------------------
 
-    /** Retourne le compte « Clients VoltCare » (le crée s'il n'existe pas). */
+    /**
+     * Retourne le compte « Clients VoltCare ».
+     * Le crée s'il n'existe pas.
+     */
     public static Account creerCompteClients() {
-        List<Account> existants = [SELECT Id FROM Account WHERE Name = :NOM_COMPTE_CLIENTS LIMIT 1];
-        if (!existants.isEmpty()) {
-            return existants[0];
+        List<Account> comptes = [
+            SELECT Id, Name
+            FROM Account
+            WHERE Name = :NOM_COMPTE_CLIENTS
+            LIMIT 1
+        ];
+
+        if (!comptes.isEmpty()) {
+            return comptes[0];
         }
+
         Account compte = new Account(Name = NOM_COMPTE_CLIENTS);
         insert compte;
         return compte;
     }
 
-    /** Client = Contact rattaché au compte « Clients VoltCare », avec son badge RFID. */
+    /**
+     * Crée un client rattaché au compte « Clients VoltCare ».
+     * Signature historique conservée pour les tests existants.
+     */
     public static Contact creerClient(String nom, String badgeRfid) {
+        return creerClient(null, nom, null, badgeRfid);
+    }
+
+    /**
+     * Crée un client avec les informations utiles aux tests du portail.
+     * Les champs facultatifs peuvent être null.
+     */
+    public static Contact creerClient(
+        String prenom,
+        String nom,
+        String email,
+        String badgeRfid
+    ) {
+        if (String.isBlank(nom)) {
+            throw new TestDataException('Le nom du client est obligatoire.');
+        }
+
         Contact client = new Contact(
             LastName = nom,
-            Badge_RFID__c = badgeRfid,
             AccountId = creerCompteClients().Id
         );
+
+        if (!String.isBlank(prenom)) {
+            client.FirstName = prenom;
+        }
+        if (!String.isBlank(email)) {
+            client.Email = email;
+        }
+        if (!String.isBlank(badgeRfid)) {
+            client.Badge_RFID__c = badgeRfid;
+        }
+
         insert client;
         return client;
     }
 
-    // ------------------------------------------------------------------
-    // Stations, bornes, sessions, tickets
-    // ------------------------------------------------------------------
+    // ---------------------------------------------------------------------
+    // Stations et bornes
+    // ---------------------------------------------------------------------
 
-    public static Station__c creerStation(String code, String ville, Id technicienId) {
-        // Adresse__c et Technicien__c sont facultatifs et inutiles aux scénarios testés.
-        // Ils ne sont pas renseignés par défaut pour éviter une écriture de champ non requise
-        // (contrôles CRUD/FLS en USER_MODE, API 67.0). Technicien__c reste supporté si fourni.
+    /**
+     * Crée une station.
+     * Le technicien est facultatif.
+     */
+    public static Station__c creerStation(
+        String codeStation,
+        String ville,
+        Id technicienId
+    ) {
         Station__c station = new Station__c(
-            Name = 'Station ' + code,
-            Code_Station__c = code,
+            Name = 'Station ' + codeStation,
+            Code_Station__c = codeStation,
             Ville__c = ville,
             Localisation__Latitude__s = 31.6295,
             Localisation__Longitude__s = -7.9811
         );
+
         if (technicienId != null) {
             station.Technicien__c = technicienId;
         }
+
         insert station;
         return station;
     }
 
-    public static Borne__c creerBorne(String code, Id stationId) {
-        Borne__c borne = nouvelleBorne(code, stationId);
+    /**
+     * Crée une borne rattachée à une station.
+     */
+    public static Borne__c creerBorne(String codeBorne, Id stationId) {
+        Borne__c borne = nouvelleBorne(codeBorne, stationId);
         insert borne;
         return borne;
     }
 
-    /** Crée nb bornes : prefixe-001, prefixe-002, ... (ex. MRK-001). */
-    public static List<Borne__c> creerBornes(Id stationId, String prefixe, Integer nb) {
-        List<Borne__c> bornes = new List<Borne__c>();
-        for (Integer i = 1; i <= nb; i++) {
-            bornes.add(nouvelleBorne(prefixe + '-' + String.valueOf(i).leftPad(3, '0'), stationId));
+    /**
+     * Crée plusieurs bornes : PREFIXE-001, PREFIXE-002, etc.
+     * Exemple : MRK-001, MRK-002.
+     */
+    public static List<Borne__c> creerBornes(
+        Id stationId,
+        String prefixe,
+        Integer nombre
+    ) {
+        if (nombre == null || nombre < 1) {
+            throw new TestDataException('Le nombre de bornes doit être supérieur à zéro.');
         }
+
+        List<Borne__c> bornes = new List<Borne__c>();
+
+        for (Integer i = 1; i <= nombre; i++) {
+            String numero = String.valueOf(i).leftPad(3, '0');
+            bornes.add(nouvelleBorne(prefixe + '-' + numero, stationId));
+        }
+
         insert bornes;
         return bornes;
     }
 
-    private static Borne__c nouvelleBorne(String code, Id stationId) {
+    private static Borne__c nouvelleBorne(
+        String codeBorne,
+        Id stationId
+    ) {
+        if (String.isBlank(codeBorne)) {
+            throw new TestDataException('Le code de la borne est obligatoire.');
+        }
+        if (stationId == null) {
+            throw new TestDataException('La station de la borne est obligatoire.');
+        }
+
         return new Borne__c(
-            Name = code,
-            Code_Borne__c = code,
+            Name = codeBorne,
+            Code_Borne__c = codeBorne,
             Station__c = stationId,
             Statut__c = 'Disponible',
             Date_Mise_En_Service__c = Date.today().addMonths(-12)
         );
     }
 
-   
-    public static Session_Recharge__c creerSession(Borne__c borne, Contact client, Integer transactionId) {
+    // ---------------------------------------------------------------------
+    // Sessions de recharge
+    // ---------------------------------------------------------------------
+
+    /**
+     * Crée une session récente, utile notamment pour rendre crédible
+     * un signalement client.
+     */
+    public static Session_Recharge__c creerSession(
+        Borne__c borne,
+        Contact client,
+        Integer transactionId
+    ) {
+        if (borne == null || borne.Id == null) {
+            throw new TestDataException('Une borne enregistrée est obligatoire pour créer une session.');
+        }
+        if (transactionId == null) {
+            throw new TestDataException('L’identifiant de transaction est obligatoire.');
+        }
+
         Session_Recharge__c session = new Session_Recharge__c(
             Borne__c = borne.Id,
-            Client__c = (client == null) ? null : client.Id,
+            Client__c = client == null ? null : client.Id,
             Cle_Session__c = borne.Code_Borne__c + '-' + transactionId,
             Transaction_Id__c = transactionId,
-            Id_Tag__c = (client == null) ? 'INCONNU' : client.Badge_RFID__c,
+            Id_Tag__c = client == null ? 'INCONNU' : client.Badge_RFID__c,
             Date_Debut__c = Datetime.now().addHours(-1),
             Compteur_Debut_Wh__c = 1000,
             Statut__c = 'En cours'
         );
+
         insert session;
         return session;
     }
-   
+
+    // ---------------------------------------------------------------------
+    // Tickets (Case)
+    // ---------------------------------------------------------------------
 
     /**
-     * Ticket explicitement affecté à proprietaireId.
-     * (Le Flow d'affectation donnerait la même valeur : technicien de la station.)
+     * Crée un ticket de test explicitement affecté au propriétaire fourni.
+     * Le Flow Affectation peut normalement produire la même affectation
+     * à partir du technicien de la station.
      */
-    public static Case creerTicket(Id borneId, Id proprietaireId, String type) {
+    public static Case creerTicket(
+        Id borneId,
+        Id proprietaireId,
+        String type
+    ) {
+
+        if (proprietaireId == null) {
+            throw new TestDataException('Le propriétaire du ticket est obligatoire.');
+        }
+
         Case ticket = new Case(
             Subject = 'Ticket de test ' + type,
             Type = type,
@@ -129,102 +255,174 @@ public class TestDataFactory {
             Borne__c = borneId,
             OwnerId = proprietaireId
         );
+
         insert ticket;
         return ticket;
     }
 
-    // ------------------------------------------------------------------
-    // Utilisateurs (avec leurs Permission Sets)
-    // ------------------------------------------------------------------
+    // ---------------------------------------------------------------------
+    // Utilisateurs internes et passerelle
+    // ---------------------------------------------------------------------
 
     public static User creerTechnicien(String alias) {
-        return creerUtilisateur(alias, PROFILS_INTERNES, true, false, PS_TECHNICIEN);
+        return creerUtilisateur(
+            alias,
+            PROFILS_INTERNES,
+            true,
+            false,
+            PS_TECHNICIEN
+        );
     }
 
     public static User creerResponsable(String alias) {
-        return creerUtilisateur(alias, PROFILS_INTERNES, true, true, PS_RESPONSABLE);
+        return creerUtilisateur(
+            alias,
+            PROFILS_INTERNES,
+            true,
+            true,
+            PS_RESPONSABLE
+        );
     }
 
     public static User creerPasserelle(String alias) {
-        return creerUtilisateur(alias, PROFILS_PASSERELLE, false, false, PS_PASSERELLE);
+        return creerUtilisateur(
+            alias,
+            PROFILS_PASSERELLE,
+            false,
+            false,
+            PS_PASSERELLE
+        );
     }
 
     /**
-     * Les objets de configuration (User, rôle, Permission Set) et les objets métier
-     * ne peuvent pas être modifiés dans la même transaction : on isole la configuration
-     * dans un bloc runAs pour éviter l'erreur MIXED_DML_OPERATION.
+     * Crée un utilisateur interne ou d'intégration et lui attribue
+     * le Permission Set correspondant.
+     *
+     * Les opérations de configuration (User, UserRole, PermissionSetAssignment)
+     * sont isolées dans System.runAs afin d'éviter MIXED_DML_OPERATION
+     * lorsqu'elles sont combinées aux données métier dans les tests.
      */
     private static User creerUtilisateur(
-        String alias, List<String> profils, Boolean avecRole, Boolean estResponsable, String permissionSet
+        String aliasUtilisateur,
+        List<String> profils,
+        Boolean avecRole,
+        Boolean estResponsable,
+        String nomPermissionSet
     ) {
+        if (String.isBlank(aliasUtilisateur)) {
+            throw new TestDataException('L’alias de l’utilisateur est obligatoire.');
+        }
+
         User utilisateur;
+
         System.runAs(new User(Id = UserInfo.getUserId())) {
-            Id roleId = null;
+            Id roleId;
+
             if (avecRole) {
                 creerRolesSiNecessaire();
-                roleId = estResponsable ? roleResponsableId : roleTechnicienId;
+                roleId = estResponsable
+                    ? roleResponsableId
+                    : roleTechnicienId;
             }
+
             utilisateur = new User(
-                Alias = alias,
-                LastName = 'Test ' + alias,
-                Email = alias + '@voltcare-test.example',
-                Username = alias + '.' + System.currentTimeMillis() + '@voltcare-test.example',
-                ProfileId = idProfil(profils),
+                Alias = aliasUtilisateur,
+                LastName = 'Test ' + aliasUtilisateur,
+                Email = aliasUtilisateur + '@voltcare-test.example',
+                Username = aliasUtilisateur + '.' +
+                    String.valueOf(DateTime.now().getTime()) +
+                    '@voltcare-test.example',
+                ProfileId = obtenirProfilId(profils),
                 UserRoleId = roleId,
                 EmailEncodingKey = 'UTF-8',
                 LanguageLocaleKey = 'fr',
                 LocaleSidKey = 'fr_FR',
                 TimeZoneSidKey = 'Africa/Casablanca'
             );
+
             insert utilisateur;
+
             insert new PermissionSetAssignment(
                 AssigneeId = utilisateur.Id,
-                PermissionSetId = idPermissionSet(permissionSet)
+                PermissionSetId = obtenirPermissionSetId(nomPermissionSet)
             );
         }
+
         return utilisateur;
     }
 
+    /**
+     * Crée la hiérarchie de rôles une seule fois par transaction.
+     */
     private static void creerRolesSiNecessaire() {
-        if (roleResponsableId != null) {
+        if (roleResponsableId != null && roleTechnicienId != null) {
             return;
         }
-        UserRole responsable = new UserRole(
+
+        UserRole roleResponsable = new UserRole(
             Name = 'Test Responsable réseau',
             DeveloperName = 'Test_Responsable_Reseau'
         );
-        insert responsable;
-        UserRole technicien = new UserRole(
+        insert roleResponsable;
+
+        UserRole roleTechnicien = new UserRole(
             Name = 'Test Technicien',
             DeveloperName = 'Test_Technicien',
-            ParentRoleId = responsable.Id
+            ParentRoleId = roleResponsable.Id
         );
-        insert technicien;
-        roleResponsableId = responsable.Id;
-        roleTechnicienId = technicien.Id;
+        insert roleTechnicien;
+
+        roleResponsableId = roleResponsable.Id;
+        roleTechnicienId = roleTechnicien.Id;
     }
 
-    /** Premier profil trouvé dans la liste (ordre de préférence). */
-    private static Id idProfil(List<String> noms) {
-        Map<String, Id> parNom = new Map<String, Id>();
-        for (Profile p : [SELECT Id, Name FROM Profile WHERE Name IN :noms]) {
-            parNom.put(p.Name, p.Id);
+    // ---------------------------------------------------------------------
+    // Recherche des métadonnées de configuration
+    // ---------------------------------------------------------------------
+
+    /**
+     * Retourne le premier profil disponible selon l'ordre de préférence.
+     */
+    private static Id obtenirProfilId(List<String> nomsProfils) {
+        Map<String, Id> profilsParNom = new Map<String, Id>();
+
+        for (Profile profil : [
+            SELECT Id, Name
+            FROM Profile
+            WHERE Name IN :nomsProfils
+        ]) {
+            profilsParNom.put(profil.Name, profil.Id);
         }
-        for (String nom : noms) {
-            if (parNom.containsKey(nom)) {
-                return parNom.get(nom);
+
+        for (String nomProfil : nomsProfils) {
+            if (profilsParNom.containsKey(nomProfil)) {
+                return profilsParNom.get(nomProfil);
             }
         }
-        throw new TestDataException('Aucun profil trouvé parmi : ' + noms);
+
+        throw new TestDataException(
+            'Aucun profil trouvé parmi : ' + String.join(nomsProfils, ', ')
+        );
     }
 
-    private static Id idPermissionSet(String nom) {
-        List<PermissionSet> liste = [SELECT Id FROM PermissionSet WHERE Name = :nom LIMIT 1];
-        if (liste.isEmpty()) {
+    /**
+     * Retourne l'Id du Permission Set demandé.
+     */
+    private static Id obtenirPermissionSetId(String nomPermissionSet) {
+        List<PermissionSet> permissionSets = [
+            SELECT Id
+            FROM PermissionSet
+            WHERE Name = :nomPermissionSet
+            LIMIT 1
+        ];
+
+        if (permissionSets.isEmpty()) {
             throw new TestDataException(
-                'Permission Set introuvable : ' + nom + ' (déployé depuis salesforce/ ? voir VC-63 / VC-64)'
+                'Permission Set introuvable : ' + nomPermissionSet +
+                '. Vérifier son déploiement (VC-63 / VC-64).'
             );
         }
-        return liste[0].Id;
+
+        return permissionSets[0].Id;
     }
 }

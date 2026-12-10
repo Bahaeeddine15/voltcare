@@ -1,0 +1,222 @@
+﻿<template>
+    <div class="voltcare-container">
+        <div class="main-grid">
+            <!-- COLONNE GAUCHE : FORMULAIRE -->
+            <div class="card form-card">
+                <h1 class="card-title">Signaler un problème sur une borne</h1>
+                <p class="card-subtitle">
+                    Votre signalement crée automatiquement un ticket pour le technicien du secteur.
+                </p>
+
+                <!-- Bandeau de message (remplace ShowToastEvent non supporté en LWR) -->
+                <template if:true={messageBandeau}>
+                    <div class={classeBandeau} role="alert">
+                        <span>{messageBandeau}</span>
+                        <button
+                            type="button"
+                            class="close-alert"
+                            onclick={fermerMessage}
+                            aria-label="Fermer">
+                            ✕
+                        </button>
+                    </div>
+                </template>
+
+                <!-- Borne concernée -->
+                <div class="field-group">
+                    <label class="field-label" for="borne-select">
+                        <span class="required-star">*</span> Borne concernée
+                    </label>
+                    <lightning-combobox
+                        id="borne-select"
+                        name="borne"
+                        label="Borne concernée"
+                        variant="label-hidden"
+                        placeholder="Sélectionner une borne"
+                        options={borneOptions}
+                        value={borneId}
+                        onchange={handleBorneChange}
+                        required>
+                    </lightning-combobox>
+                </div>
+
+                <!-- Type de problème (boutons radio pilules) -->
+                <div class="field-group">
+                    <label class="field-label">
+                        <span class="required-star">*</span> Type de problème
+                    </label>
+                    <div class="radio-pills-group" role="radiogroup" aria-label="Type de problème">
+                        <template for:each={typeOptionsAvecEtat} for:item="opt">
+                            <label key={opt.value} class={opt.pillClass}>
+                                <input
+                                    type="radio"
+                                    name="typeProbleme"
+                                    value={opt.value}
+                                    checked={opt.checked}
+                                    onchange={handleTypeChange}
+                                    class="sr-only-radio" />
+                                <span class="custom-radio"></span>
+                                <span>{opt.label}</span>
+                            </label>
+                        </template>
+                    </div>
+                    <template if:true={erreurType}>
+                        <p class="field-error">{erreurType}</p>
+                    </template>
+                </div>
+
+                <!-- Description -->
+                <div class="field-group">
+                    <label class="field-label" for="description-input">
+                        <span class="required-star">*</span> Description
+                    </label>
+                    <lightning-textarea
+                        id="description-input"
+                        name="description"
+                        label="Description"
+                        variant="label-hidden"
+                        placeholder="Décrivez le problème rencontré sur la borne..."
+                        value={description}
+                        onchange={handleDescriptionChange}
+                        required>
+                    </lightning-textarea>
+                </div>
+
+                <!-- Photo (facultatif) avec glisser-déposer -->
+                <div class="field-group">
+                    <label class="field-label">Photo (facultatif)</label>
+                    <div
+                        class={dropzoneClass}
+                        onclick={ouvrirSelecteurFichier}
+                        ondragover={handleDragOver}
+                        ondragleave={handleDragLeave}
+                        ondrop={handleDrop}>
+                        <input
+                            type="file"
+                            class="hidden-file-input"
+                            accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                            onchange={handlePhotoChange} />
+
+                        <template if:false={photoFileName}>
+                            <lightning-icon
+                                icon-name="utility:upload"
+                                size="small"
+                                class="upload-icon">
+                            </lightning-icon>
+                            <p class="dropzone-text">
+                                Glissez une photo ici ou cliquez pour parcourir · JPG ou PNG, 5 Mo max
+                            </p>
+                        </template>
+
+                        <template if:true={photoFileName}>
+                            <div class="file-selected">
+                                <lightning-icon
+                                    icon-name="utility:image"
+                                    size="small"
+                                    class="file-icon">
+                                </lightning-icon>
+                                <span class="file-name">{photoFileName}</span>
+                                <button
+                                    type="button"
+                                    class="remove-file-btn"
+                                    onclick={supprimerPhoto}>
+                                    Retirer
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+                    <template if:true={erreurPhoto}>
+                        <p class="field-error">{erreurPhoto}</p>
+                    </template>
+                </div>
+
+                <!-- Notification email -->
+                <div class="field-group checkbox-group">
+                    <lightning-input
+                        type="checkbox"
+                        label="Me prévenir par email de l'avancement"
+                        checked={notifierClient}
+                        onchange={handleNotifierChange}>
+                    </lightning-input>
+                </div>
+
+                <!-- Boutons d'action -->
+                <div class="form-actions">
+                    <button
+                        type="button"
+                        class="btn-secondary"
+                        onclick={handleAnnuler}
+                        disabled={isLoading}>
+                        Annuler
+                    </button>
+                    <button
+                        type="button"
+                        class="btn-primary"
+                        onclick={handleSubmit}
+                        disabled={isLoading}>
+                        <template if:true={isLoading}>Envoi en cours...</template>
+                        <template if:false={isLoading}>Envoyer le signalement</template>
+                    </button>
+                </div>
+            </div>
+
+            <!-- COLONNE DROITE : PANNEAUX D'INFORMATION -->
+            <div class="side-column">
+                <!-- Panneau 1 : Que se passe-t-il ensuite ? -->
+                <div class="card info-card">
+                    <h2 class="side-card-title">Que se passe-t-il ensuite ?</h2>
+                    <ol class="steps-list">
+                        <li class="step-item">
+                            <span class="step-badge">1</span>
+                            <div class="step-content">
+                                <strong>Un ticket est créé</strong>
+                                <p>Il est rattaché à la borne {codeBorneSelectionnee}.</p>
+                            </div>
+                        </li>
+                        <li class="step-item">
+                            <span class="step-badge">2</span>
+                            <div class="step-content">
+                                <strong>Le technicien est prévenu</strong>
+                                <p>Le technicien du secteur reçoit une alerte.</p>
+                            </div>
+                        </li>
+                        <li class="step-item">
+                            <span class="step-badge">3</span>
+                            <div class="step-content">
+                                <strong>Vous êtes informé</strong>
+                                <p>Vous recevez un email à chaque étape, jusqu'à la remise en service.</p>
+                            </div>
+                        </li>
+                    </ol>
+                </div>
+
+                <!-- Panneau 2 : Mes signalements -->
+                <div class="card history-card">
+                    <div class="history-header">
+                        <h2 class="side-card-title">Mes signalements</h2>
+                        <span class="history-count">{nombreSignalements}</span>
+                    </div>
+
+                    <template if:true={aDesSignalements}>
+                        <ul class="signalements-list">
+                            <template for:each={mesSignalements} for:item="sig">
+                                <li key={sig.id} class="signalement-item">
+                                    <div class="sig-top">
+                                        <span class="sig-numero">{sig.numero}</span>
+                                        <span class={sig.badgeClass}>{sig.statut}</span>
+                                    </div>
+                                    <div class="sig-libelle">{sig.libelle}</div>
+                                    <div class="sig-detail">{sig.detail}</div>
+                                </li>
+                            </template>
+                        </ul>
+                    </template>
+
+                    <template if:false={aDesSignalements}>
+                        <p class="empty-history">Aucun signalement envoyé pour le moment.</p>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>
