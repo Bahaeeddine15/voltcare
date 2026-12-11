@@ -13,6 +13,11 @@
  *     transaction, erreur MIXED_DML_OPERATION).
  *
  * Le badge RFID n'est pas demandé ici : le client le saisit sur la page « Mon compte ».
+ *
+ * Nom d'utilisateur = l'adresse email, telle quelle : la page de connexion demande
+ * un « nom d'utilisateur », le client tape donc simplement son email.
+ * Un nom d'utilisateur est unique sur TOUT Salesforce : si l'email est déjà pris
+ * (dans l'org ou ailleurs), l'inscription est refusée avec un message clair.
  */
 global without sharing class VoltCareSelfRegHandler implements Auth.ConfigurableSelfRegHandler {
 
@@ -20,8 +25,9 @@ global without sharing class VoltCareSelfRegHandler implements Auth.Configurable
     public static final String NOM_PROFIL_CLIENT = 'VoltCare Client';
     public static final String PERMISSION_SET_CLIENT = 'VoltCare_Client';
 
-    /** Suffixe des noms d'utilisateur : un nom d'utilisateur est unique sur TOUT Salesforce. */
-    public static final String SUFFIXE_USERNAME = '.voltcare';
+    public static final String MESSAGE_EMAIL_PRIS =
+        'Un compte existe déjà avec cette adresse email. Connectez-vous avec cette adresse '
+        + 'ou utilisez « Mot de passe oublié ».';
 
     /** Message affiché sur la page d'inscription. */
     public class InscriptionException extends Exception {}
@@ -32,6 +38,7 @@ global without sharing class VoltCareSelfRegHandler implements Auth.Configurable
     global Id createUser(Id accountId, Id profileId, Map<SObjectField, String> registrationAttributes, String password) {
         Id compteId = compteClients(accountId);
         User utilisateur = construireUtilisateur(profilClient(profileId), registrationAttributes);
+        verifierEmailLibre(utilisateur.Username);
 
         if (String.isBlank(password)) {
             password = genererMotDePasse();
@@ -62,7 +69,7 @@ global without sharing class VoltCareSelfRegHandler implements Auth.Configurable
         if (String.isBlank(utilisateur.LastName)) {
             utilisateur.LastName = email.substringBefore('@');
         }
-        utilisateur.Username = email + SUFFIXE_USERNAME;
+        utilisateur.Username = email;
 
         String base = (String.isBlank(utilisateur.FirstName) ? '' : utilisateur.FirstName.left(1))
             + utilisateur.LastName.replaceAll('[^A-Za-z0-9]', '');
@@ -75,6 +82,25 @@ global without sharing class VoltCareSelfRegHandler implements Auth.Configurable
         utilisateur.TimeZoneSidKey = 'Africa/Casablanca';
         utilisateur.EmailEncodingKey = 'UTF-8';
         return utilisateur;
+    }
+
+    /** Refus clair si l'email sert déjà de nom d'utilisateur dans l'org. */
+    @TestVisible
+    private static void verifierEmailLibre(String username) {
+        if ([SELECT COUNT() FROM User WHERE Username = :username] > 0) {
+            throw new InscriptionException(MESSAGE_EMAIL_PRIS);
+        }
+    }
+
+    /** Erreur « nom d'utilisateur déjà pris » renvoyée par Salesforce (email utilisé dans une autre org). */
+    @TestVisible
+    private static Boolean estUsernameDejaPris(Exception e) {
+        String message = e.getMessage() == null ? '' : e.getMessage().toLowerCase();
+        return message.contains('duplicate_username')
+            || message.contains('duplicate username')
+            || message.contains('username already exists')
+            || message.contains('nom d\'utilisateur existe déjà')
+            || message.contains('nom d\'utilisateur en double');
     }
 
     /** Compte « Clients VoltCare » ; à défaut, celui configuré dans le site. */
@@ -100,7 +126,14 @@ global without sharing class VoltCareSelfRegHandler implements Auth.Configurable
 
     private static Id creerUtilisateurExterne(User utilisateur, Id compteId, String password) {
         if (!(Test.isRunningTest() && creerSansSite)) {
-            return Site.createExternalUser(utilisateur, compteId, password);
+            try {
+                return Site.createExternalUser(utilisateur, compteId, password);
+            } catch (Exception e) {
+                if (estUsernameDejaPris(e)) {
+                    throw new InscriptionException(MESSAGE_EMAIL_PRIS);
+                }
+                throw e;
+            }
         }
         // Tests : Site.createExternalUser n'existe qu'en contexte de site.
         Contact contact = new Contact(

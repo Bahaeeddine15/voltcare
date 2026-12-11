@@ -9,7 +9,9 @@ public without sharing class NotificationTicketHandler {
     private static List<Notification_Ticket__e> evenementsPubliesPourTest =
         new List<Notification_Ticket__e>();
 
-    private class PublicationException extends Exception {}
+    /** Échecs de publication journalisés (Integration_Log__c) au lieu de bloquer la réaffectation. */
+    @TestVisible
+    private static final String TYPE_JOURNAL = 'NOTIFICATION_TICKET';
 
     public static void traiter(List<Case> casesCourants, Map<Id, Case> anciennesValeurs) {
         if (casesCourants == null || casesCourants.isEmpty()) {
@@ -85,20 +87,41 @@ public without sharing class NotificationTicketHandler {
         }
 
         List<Database.SaveResult> resultats = EventBus.publish(evenements);
-        List<String> erreurs = new List<String>();
-        for (Integer i = 0; i < resultats.size(); i++) {
-            if (!resultats[i].isSuccess()) {
-                for (Database.Error erreur : resultats[i].getErrors()) {
-                    erreurs.add(evenements[i].Case_Id__c + ': ' + erreur.getMessage());
-                }
-            }
-        }
-        if (!erreurs.isEmpty()) {
-            throw new PublicationException(String.join(erreurs, ' | '));
-        }
+        journaliserEchecs(evenements, resultats);
 
         if (Test.isRunningTest()) {
             evenementsPubliesPourTest.addAll(evenements);
         }
+    }
+
+    /**
+     * Un échec de publication ne doit pas annuler la réaffectation du ticket :
+     * il est tracé dans le journal des intégrations (source TELEGRAM, niveau ERREUR).
+     */
+    @TestVisible
+    private static void journaliserEchecs(
+        List<Notification_Ticket__e> evenements,
+        List<Database.SaveResult> resultats
+    ) {
+        List<Integration_Log__c> journaux = new List<Integration_Log__c>();
+        for (Integer i = 0; i < resultats.size(); i++) {
+            if (resultats[i].isSuccess()) {
+                continue;
+            }
+            List<String> messages = new List<String>();
+            for (Database.Error erreur : resultats[i].getErrors()) {
+                messages.add(erreur.getMessage());
+            }
+            journaux.add(JournalIntegration.creer(
+                'TELEGRAM',
+                'ERREUR',
+                'Notification de réaffectation non publiée pour le ticket ' + evenements[i].Case_Id__c,
+                String.join(messages, ' | '),
+                null,
+                TYPE_JOURNAL,
+                null
+            ));
+        }
+        JournalIntegration.enregistrer(journaux);
     }
 }

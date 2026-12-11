@@ -10,7 +10,10 @@ public with sharing class SignalementController {
 
     private static final Integer LIMITE_SIGNALEMENTS = 3;
     private static final Integer DUREE_HEURES = 24;
-    private static final Integer TAILLE_MAX_PHOTO = 5 * 1024 * 1024;
+    // 2 Mo après compression dans le navigateur (le composant redimensionne la photo) :
+    // au-delà, le base64 dépasse la limite de tas Apex (6 Mo) et la taille d'une requête Lightning.
+    @TestVisible
+    private static final Integer TAILLE_MAX_PHOTO = 2 * 1024 * 1024;
     private static final Integer NB_MAX_SIGNALEMENTS_AFFICHES = 10;
 
     public static final String MESSAGE_SUCCES =
@@ -417,7 +420,7 @@ public with sharing class SignalementController {
                 base64Data.length() >
                 ((TAILLE_MAX_PHOTO * 4 / 3) + 4)
             ) {
-                throw erreur('La photo ne doit pas dépasser 5 Mo.');
+                throw erreur('La photo ne doit pas dépasser 2 Mo.');
             }
 
             // Le client doit être propriétaire du ticket.
@@ -440,7 +443,7 @@ public with sharing class SignalementController {
                 Blob contenu = EncodingUtil.base64Decode(base64Data);
 
                 if (contenu.size() > TAILLE_MAX_PHOTO) {
-                    throw erreur('La photo ne doit pas dépasser 5 Mo.');
+                    throw erreur('La photo ne doit pas dépasser 2 Mo.');
                 }
 
                 String titre = fileName.substring(0, positionPoint);

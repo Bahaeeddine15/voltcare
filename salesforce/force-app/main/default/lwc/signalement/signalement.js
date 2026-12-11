@@ -4,7 +4,12 @@ import getMesSignalements from '@salesforce/apex/SignalementController.getMesSig
 import soumettre from '@salesforce/apex/SignalementController.soumettre';
 import ajouterPhoto from '@salesforce/apex/SignalementController.ajouterPhoto';
 
-const TAILLE_MAX_OCTETS = 5 * 1024 * 1024; // 5 Mo
+const TAILLE_MAX_OCTETS = 5 * 1024 * 1024; // 5 Mo : taille de la photo choisie
+// La photo est redimensionnée et recompressée en JPEG avant l'envoi : le serveur
+// refuse plus de 2 Mo (limite de tas Apex et taille d'une requête Lightning).
+const TAILLE_MAX_ENVOI = 2 * 1024 * 1024;
+const COTE_MAX_PX = 1600;
+const QUALITES_JPEG = [0.8, 0.65, 0.5];
 const TYPES_MIME_AUTORISES = ['image/jpeg', 'image/png'];
 const EXTENSIONS_AUTORISEES = ['.jpg', '.jpeg', '.png'];
 
@@ -66,7 +71,7 @@ export default class Signalement extends LightningElement {
                         ? 'status-badge status-cloture'
                         : 'status-badge status-encours'
             }));
-        } catch (error) {
+        } catch {
             // Échec silencieux sur l'historique secondaire
             this.mesSignalements = [];
         }
@@ -208,6 +213,63 @@ export default class Signalement extends LightningElement {
         });
     }
 
+    /** Taille réelle (octets) d'un contenu base64. */
+    tailleBase64(base64) {
+        const remplissage = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+        return Math.floor((base64.length * 3) / 4) - remplissage;
+    }
+
+    chargerImage(fichier) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(fichier);
+            const image = new Image();
+            image.onload = () => {
+                URL.revokeObjectURL(url);
+                resolve(image);
+            };
+            image.onerror = () => {
+                URL.revokeObjectURL(url);
+                reject(new Error('Impossible de lire la photo.'));
+            };
+            image.src = url;
+        });
+    }
+
+    /**
+     * Prépare la photo pour l'envoi : côté le plus long ramené à 1600 px et
+     * recompression JPEG jusqu'à passer sous 2 Mo. Si le navigateur ne peut pas
+     * redimensionner, la photo d'origine est envoyée si elle est déjà assez petite.
+     */
+    async preparerPhoto(fichier) {
+        const base = fichier.name.replace(/\.[^.]+$/, '') || 'photo';
+        try {
+            const image = await this.chargerImage(fichier);
+            const echelle = Math.min(1, COTE_MAX_PX / Math.max(image.width, image.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(image.width * echelle));
+            canvas.height = Math.max(1, Math.round(image.height * echelle));
+            const contexte = canvas.getContext('2d');
+            // Fond blanc : un PNG transparent ne devient pas noir en JPEG.
+            contexte.fillStyle = '#ffffff';
+            contexte.fillRect(0, 0, canvas.width, canvas.height);
+            contexte.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+            for (const qualite of QUALITES_JPEG) {
+                const base64 = canvas.toDataURL('image/jpeg', qualite).split(',')[1];
+                if (base64 && this.tailleBase64(base64) <= TAILLE_MAX_ENVOI) {
+                    return { fileName: base + '.jpg', base64Data: base64 };
+                }
+            }
+        } catch {
+            // Redimensionnement impossible : on tente la photo d'origine ci-dessous.
+        }
+
+        if (fichier.size <= TAILLE_MAX_ENVOI) {
+            return { fileName: fichier.name, base64Data: await this.lireFichierBase64(fichier) };
+        }
+        throw new Error('La photo est trop lourde. Essayez une photo plus petite.');
+    }
+
     // --- Soumission et annulation ---
 
     handleAnnuler() {
@@ -240,6 +302,10 @@ export default class Signalement extends LightningElement {
         this.isLoading = true;
 
         try {
+            // Photo préparée AVANT de créer le ticket : une photo illisible ne laisse
+            // pas un ticket créé derrière un message d'erreur.
+            const photo = this.photoFile ? await this.preparerPhoto(this.photoFile) : null;
+
             const resultat = await soumettre({
                 borneId: this.borneId,
                 typeProbleme: this.typeProbleme,
@@ -248,12 +314,11 @@ export default class Signalement extends LightningElement {
             });
 
             // Rattacher la photo uniquement si un nouveau ticket a été créé
-            if (this.photoFile && !resultat.ticketExistant && resultat.caseId) {
-                const base64Data = await this.lireFichierBase64(this.photoFile);
+            if (photo && !resultat.ticketExistant && resultat.caseId) {
                 await ajouterPhoto({
                     caseId: resultat.caseId,
-                    fileName: this.photoFile.name,
-                    base64Data
+                    fileName: photo.fileName,
+                    base64Data: photo.base64Data
                 });
             }
 
