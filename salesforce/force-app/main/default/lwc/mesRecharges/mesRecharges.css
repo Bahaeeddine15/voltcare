@@ -1,0 +1,113 @@
+.entete-titre h1 {
+    line-height: 1.1;
+}
+
+.filtres {
+    align-items: flex-start;
+}
+.filtre {
+    min-width: 11rem;
+}
+
+/* Indicateurs */
+.kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+}
+.kpi {
+    background: #ffffff;
+}
+.kpi-label {
+    color: #706e6b;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.kpi-valeur {
+    font-size: 2rem;
+    font-weight: 700;
+    color: #181818;
+    line-height: 1.15;
+}
+.kpi-sous {
+    color: #706e6b;
+    font-size: 0.8rem;
+}
+
+/* Historique */
+.historique {
+    background: #ffffff;
+}
+.tableau th {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: #706e6b;
+    font-weight: 600;
+}
+
+/* Badges de statut */
+.statut {
+    display: inline-block;
+    padding: 0.1rem 0.6rem;
+    border-radius: 1rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.statut_succes {
+    background: #defbe6;
+    color: #0b6e4f;
+}
+.statut_alerte {
+    background: #fef5e5;
+    color: #8c4b00;
+}
+.statut_cours {
+    background: #eef4ff;
+    color: #14487f;
+}
+
+/* État vide */
+.vide {
+    padding: 1.5rem;
+    text-align: center;
+    color: #3e3e3c;
+}
+
+/* Responsive : le tableau devient des cartes empilées sur mobile */
+@media (max-width: 48em) {
+    .filtre {
+        min-width: 100%;
+    }
+    .tableau thead {
+        display: none;
+    }
+    .tableau,
+    .tableau tbody,
+    .tableau tr,
+    .tableau td {
+        display: block;
+        width: 100%;
+    }
+    .tableau tr {
+        border: 1px solid #dddbda;
+        border-radius: 0.5rem;
+        margin-bottom: 0.75rem;
+        padding: 0.5rem 0.25rem;
+    }
+    .tableau td {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        border: none;
+        padding: 0.35rem 0.75rem;
+        text-align: right;
+    }
+    .tableau td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: #706e6b;
+        text-align: left;
+    }
+}
