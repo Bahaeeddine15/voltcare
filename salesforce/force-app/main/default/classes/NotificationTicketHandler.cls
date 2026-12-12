@@ -32,10 +32,14 @@ public without sharing class NotificationTicketHandler {
             return;
         }
 
+        // Requêtes en mode système : le trigger s'exécute aussi pour des utilisateurs sans
+        // « Afficher la configuration » (ex. un responsable qui confirme un signalement, VC-105),
+        // qui n'ont pas accès aux objets PermissionSet / PermissionSetAssignment.
         List<PermissionSet> permissionSets = [
             SELECT Id
             FROM PermissionSet
             WHERE Name = :PERMISSION_SET_TECHNICIEN
+            WITH SYSTEM_MODE
             LIMIT 1
         ];
         if (permissionSets.isEmpty()) {
@@ -48,6 +52,7 @@ public without sharing class NotificationTicketHandler {
             FROM User
             WHERE Id IN :proprietairesCandidats
             AND IsActive = true
+            WITH SYSTEM_MODE
         ]) {
             utilisateursActifs.add(utilisateur.Id);
         }
@@ -61,6 +66,7 @@ public without sharing class NotificationTicketHandler {
             FROM PermissionSetAssignment
             WHERE AssigneeId IN :utilisateursActifs
             AND PermissionSetId = :permissionSets[0].Id
+            WITH SYSTEM_MODE
         ]) {
             techniciens.add(attribution.AssigneeId);
         }
