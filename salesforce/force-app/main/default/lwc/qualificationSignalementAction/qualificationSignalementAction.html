@@ -1,0 +1,37 @@
+<template>
+    <lightning-quick-action-panel header="Qualification des signalements">
+        <template if:true={canQualify}>
+            <p>Confirmez le signalement pour le transmettre au technicien, ou rejetez-le s'il n'est pas fondé.</p>
+        </template>
+        <template if:false={canQualify}>
+            <div class="slds-text-color_error" role="alert">
+                Cette action est réservée aux responsables autorisés.
+            </div>
+        </template>
+        <template if:true={isLoading}>
+            <lightning-spinner alternative-text="Traitement en cours" size="small"></lightning-spinner>
+        </template>
+        <template if:true={errorMessage}>
+            <div class="slds-text-color_error slds-m-top_small" role="alert">
+                {errorMessage}
+            </div>
+        </template>
+        <div slot="footer">
+            <template if:true={canQualify}>
+                <lightning-button
+                    class="slds-m-right_small"
+                    label="Rejeter"
+                    variant="destructive"
+                    onclick={handleReject}
+                    disabled={isLoading}>
+                </lightning-button>
+                <lightning-button
+                    label="Confirmer"
+                    variant="brand"
+                    onclick={handleConfirm}
+                    disabled={isLoading}>
+                </lightning-button>
+            </template>
+        </div>
+    </lightning-quick-action-panel>
+</template>

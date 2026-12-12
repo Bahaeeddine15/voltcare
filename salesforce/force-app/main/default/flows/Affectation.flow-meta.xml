@@ -108,23 +108,28 @@
         <connector>
             <targetReference>Get_Borne</targetReference>
         </connector>
-        <filterLogic>and</filterLogic>
-        <filters>
-            <field>Borne__c</field>
-            <operator>IsNull</operator>
-            <value>
-                <booleanValue>false</booleanValue>
-            </value>
-        </filters>
-        <filters>
-            <field>Status</field>
-            <operator>NotEqualTo</operator>
-            <value>
-                <stringValue>À qualifier</stringValue>
-            </value>
-        </filters>
+       <filterFormula>
+    AND(
+        NOT(ISBLANK({!$Record.Borne__c})),
+        OR(
+            AND(
+                ISNEW(),
+                NOT(ISPICKVAL({!$Record.Status}, "À qualifier"))
+            ),
+            AND(
+                NOT(ISNEW()),
+                ISCHANGED({!$Record.Status}),
+                ISPICKVAL({!$Record.Status}, "Nouveau"),
+                ISPICKVAL(
+                    PRIORVALUE({!$Record.Status}),
+                    "À qualifier"
+                )
+            )
+        )
+    )
+</filterFormula>
         <object>Case</object>
-        <recordTriggerType>Create</recordTriggerType>
+        <recordTriggerType>CreateAndUpdate</recordTriggerType>
         <triggerType>RecordBeforeSave</triggerType>
     </start>
     <status>Active</status>
