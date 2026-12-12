@@ -22,11 +22,9 @@
           "children" : [ {
             "children" : [ {
               "attributes" : {
-                "description" : "L'historique de vos recharges arrive très bientôt (VC-103).",
-                "dxpStyle" : { },
-                "titre" : "Mes recharges"
+                "dxpStyle" : { }
               },
-              "definition" : "c:pageAVenir",
+              "definition" : "c:mesRecharges",
               "id" : "1188a249-bd45-4b7e-bce7-d7c30bf1c418",
               "type" : "component"
             } ],
