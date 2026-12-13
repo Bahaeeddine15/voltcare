@@ -447,14 +447,7 @@ public with sharing class SignalementController {
                 }
 
                 String titre = fileName.substring(0, positionPoint);
-                Id reseauId = Network.getNetworkId();
-
-                if (Test.isRunningTest() && reseauId == null) {
-                    enregistrerFichierEnTest(titre, fileName, contenu, caseId);
-                    return;
-                }
-
-                insererEtLierFichier(titre, fileName, contenu, caseId, reseauId);
+                insererEtLierFichier(titre, fileName, contenu, caseId);
 
             } catch (AuraHandledException e) {
                 throw e;
@@ -469,18 +462,13 @@ public with sharing class SignalementController {
             String titre,
             String fileName,
             Blob contenu,
-            Id caseId,
-            Id reseauId
+            Id caseId
         ) {
             ContentVersion fichier = new ContentVersion(
                 Title = titre,
                 PathOnClient = fileName,
                 VersionData = contenu
             );
-
-            if (reseauId != null) {
-                fichier.NetworkId = reseauId;
-            }
 
             insert as system fichier;
 
@@ -502,43 +490,6 @@ public with sharing class SignalementController {
             insert as system lien;
         }
 
-        private void enregistrerFichierEnTest(
-            String titre,
-            String fileName,
-            Blob contenu,
-            Id caseId
-        ) {
-            Set<Id> profilsAdministrateurs = new Set<Id>();
-
-            for (Profile profil : [
-                SELECT Id
-                FROM Profile
-                WHERE PermissionsModifyAllData = true
-                WITH SYSTEM_MODE
-            ]) {
-                profilsAdministrateurs.add(profil.Id);
-            }
-
-            List<User> administrateurs = [
-                SELECT Id
-                FROM User
-                WHERE UserType = 'Standard'
-                AND ProfileId IN :profilsAdministrateurs
-                AND IsActive = true
-                WITH SYSTEM_MODE
-                LIMIT 1
-            ];
-
-            if (administrateurs.isEmpty()) {
-                throw erreur(
-                    'Aucun utilisateur administrateur interne actif trouvé pour le test.'
-                );
-            }
-
-            System.runAs(administrateurs[0]) {
-                insererEtLierFichier(titre, fileName, contenu, caseId, null);
-            }
-        }
 
         private void validerEntree(
             Id borneId,

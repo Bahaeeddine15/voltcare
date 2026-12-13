@@ -22,6 +22,22 @@
         <members>*</members>
         <name>ApexTrigger</name>
     </types>
+    <types>
+        <members>*</members>
+        <name>CustomPermission</name>
+    </types>
+    <types>
+        <members>*</members>
+        <name>ExternalCredential</name>
+    </types>
+    <types>
+        <members>*</members>
+        <name>NamedCredential</name>
+    </types>
+    <types>
+        <members>*</members>
+        <name>QuickAction</name>
+    </types>
 
     <!-- Lightning -->
     <types>
@@ -63,6 +79,29 @@
     <types>
         <members>*</members>
         <name>Layout</name>
+    </types>
+    <types>
+        <members>VoltCare_Responsable/</members>
+        <members>VoltCare_Responsable/Bornes_A_Risque</members>
+        <members>VoltCare_Responsable/Delai_Moyen_Reparation</members>
+        <members>VoltCare_Responsable/Energie_7_Derniers_Jours</members>
+        <members>VoltCare_Responsable/Energie_Par_Jour_Et_Ville</members>
+        <members>VoltCare_Responsable/Energie_Par_Ville</members>
+        <members>VoltCare_Responsable/Nombre_Bornes_A_Risque</members>
+        <members>VoltCare_Responsable/Nombre_De_Pannes_7J</members>
+        <members>VoltCare_Responsable/Occupation_Instantanee</members>
+        <members>VoltCare_Responsable/Pannes_Par_Code_Erreur</members>
+        <members>VoltCare_Responsable/Tickets_Ouverts</members>
+        <name>Report</name>
+    </types>
+    <types>
+        <members>VoltCare_Responsable/</members>
+        <members>VoltCare_Responsable/Tableau_de_bord_du_responsable</members>
+        <name>Dashboard</name>
+    </types>
+    <types>
+        <members>Stations_with_Bornes_with_Sessions_Recharge</members>
+        <name>ReportType</name>
     </types>
     <types>
         <members>*</members>

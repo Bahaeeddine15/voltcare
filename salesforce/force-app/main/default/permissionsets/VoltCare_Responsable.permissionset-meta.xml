@@ -176,6 +176,11 @@
         <field>Session_Recharge__c.Raison_Arret__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Case.Duree_Reparation_Heures__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
     <hasActivationRequired>false</hasActivationRequired>
     <label>VoltCare Responsable</label>
     <objectPermissions>
@@ -239,4 +244,8 @@
         <tab>Station__c</tab>
         <visibility>Visible</visibility>
     </tabSettings>
+    <userPermissions>
+        <enabled>true</enabled>
+        <name>RunReports</name>
+    </userPermissions>
 </PermissionSet>
