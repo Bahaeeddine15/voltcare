@@ -16,8 +16,8 @@
             "componentSpacerSize" : "",
             "dxpStyle" : { },
             "layoutDirectionDesktop" : "row",
-            "layoutDirectionMobile" : "column",
-            "layoutDirectionTablet" : "column",
+            "layoutDirectionMobile" : "row",
+            "layoutDirectionTablet" : "row",
             "maxContentWidth" : "",
             "sectionColumnGutterWidth" : "",
             "sectionConfig" : "{\"UUID\":\"dfdb1fba-1cea-4176-a1b3-a01db24109a9\",\"columns\":[{\"UUID\":\"7c1f4e2a-3b9d-4c61-a8e5-0f2d6b9c1a37\",\"columnName\":\"Logo\",\"columnKey\":\"logoSection\",\"columnWidth\":\"2\",\"seedComponents\":null},{\"UUID\":\"42000c18-59ba-4cce-86d6-70412c4ff0ac\",\"columnName\":\"Column 1\",\"columnKey\":\"headerSection\",\"columnWidth\":\"10\",\"seedComponents\":null}]}",
@@ -94,7 +94,7 @@
               }, {
                 "children" : [ {
                   "attributes" : {
-                    "burgerIconHorizontalAlignment" : "left",
+                    "burgerIconHorizontalAlignment" : "right",
                     "modalAccordionIconSize" : "xx-small",
                     "modalActiveBackgroundColor" : "rgba(255, 255, 255, 0)",
                     "modalActiveLineWeight" : "5px",
