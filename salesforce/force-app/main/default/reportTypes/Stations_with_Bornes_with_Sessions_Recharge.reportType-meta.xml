@@ -162,7 +162,7 @@
         </columns>
         <columns>
             <checkedByDefault>false</checkedByDefault>
-            <field>Cle_de_session__c</field>
+            <field>Cle_Session__c</field>
             <table>Station__c.Bornes__r.Sessions_Recharge__r</table>
         </columns>
         <columns>
