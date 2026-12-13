@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 320" width="1000" height="320">
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0176D3"/>
+      <stop offset="1" stop-color="#2E844A"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(24,24) scale(0.53125)">
+    <rect width="512" height="512" rx="112" fill="url(#fond)"/>
+    <path d="M286 72 L150 284 H244 L218 440 L362 214 H266 Z" fill="#FFFFFF"/>
+  </g>
+  <text x="330" y="208" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="150" font-weight="700" letter-spacing="-2">
+    <tspan fill="#0176D3">Volt</tspan><tspan fill="#2E844A">Care</tspan>
+  </text>
+</svg>
