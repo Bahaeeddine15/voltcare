@@ -240,17 +240,6 @@ h1 {
     background: #c00020;
 }
 
-.map-attribution {
-    position: absolute;
-    z-index: 400;
-    right: 0.4rem;
-    bottom: 0.4rem;
-    padding: 0.15rem 0.3rem;
-    background: #fff9;
-    color: #555;
-    font-size: 0.65rem;
-}
-
 .error-message {
     margin: 0.5rem 0;
     padding: 0.6rem;
@@ -300,8 +289,11 @@ h1 {
         width: calc(100% - 2rem);
     }
 
+    /* En haut à droite : en haut à gauche, la légende recouvrait les boutons + / −. */
     .legend {
         top: 0.75rem;
+        right: 0.75rem;
         bottom: auto;
+        left: auto;
     }
 }

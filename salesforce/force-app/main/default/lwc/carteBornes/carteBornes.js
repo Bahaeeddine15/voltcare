@@ -148,7 +148,11 @@ export default class CarteBornes extends LightningElement {
         if (!mapElement || !window.L) {
             throw new Error('Leaflet ou son conteneur de carte est indisponible.');
         }
-        this.map = window.L.map(mapElement).setView(DEFAULT_CENTER, 12);
+        // Sur téléphone, un doigt fait défiler la page (pas la carte) : sinon la carte
+        // « capture » le défilement et on ne peut plus atteindre la liste des bornes.
+        // Zoom et déplacement restent possibles avec deux doigts et les boutons + / −.
+        const mobile = Boolean(window.L.Browser && window.L.Browser.mobile);
+        this.map = window.L.map(mapElement, { dragging: !mobile, tap: !mobile }).setView(DEFAULT_CENTER, 12);
         window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '&copy; OpenStreetMap contributors'

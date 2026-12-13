@@ -1,0 +1,31 @@
+.logo {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+}
+
+.logo img {
+    height: 44px;
+    width: auto;
+    display: block;
+}
+
+.logo-icone {
+    display: none;
+}
+
+/* Téléphone : icône seule, sur la même ligne que le bouton du menu. */
+@media (max-width: 48em) {
+    .logo {
+        padding: 2px 4px;
+    }
+
+    .logo .logo-complet {
+        display: none;
+    }
+
+    .logo .logo-icone {
+        display: block;
+        height: 40px;
+    }
+}
