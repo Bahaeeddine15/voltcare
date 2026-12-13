@@ -66,7 +66,9 @@ public with sharing class MesRechargesController {
      * @param mois  mois au format AAAA-MM ; vide → mois courant.
      * @param ville ville de la station ; vide → toutes les villes.
      */
-    @AuraEnabled(cacheable=true)
+    // Pas de cache : la page se rafraîchit seule (sessions en cours / nouvelles recharges),
+    // chaque appel doit relire les sessions.
+    @AuraEnabled
     public static MesRecharges getMesRecharges(String mois, String ville) {
         Id contactId = contactConnecteId();
 

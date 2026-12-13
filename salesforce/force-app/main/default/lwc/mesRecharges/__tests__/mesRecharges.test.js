@@ -1,5 +1,5 @@
 import { createElement } from 'lwc';
-import MesRecharges from 'c/mesRecharges';
+import MesRecharges, { INTERVALLE_ACTUALISATION_MS } from 'c/mesRecharges';
 import getMesRecharges from '@salesforce/apex/MesRechargesController.getMesRecharges';
 
 jest.mock(
@@ -104,5 +104,35 @@ describe('c-mes-recharges', () => {
         expect(vide).not.toBeNull();
         expect(vide.textContent).toContain('badge');
         expect(element.shadowRoot.querySelector('.vide lightning-button')).not.toBeNull();
+    });
+
+    it('se rafraîchit seul toutes les 15 s et affiche une nouvelle recharge', async () => {
+        jest.useFakeTimers();
+        try {
+            getMesRecharges.mockResolvedValueOnce({ ...PAYLOAD, sessions: [PAYLOAD.sessions[0]] });
+            const element = creer();
+            await flushPromises();
+            expect(element.shadowRoot.querySelectorAll('tbody tr')).toHaveLength(1);
+
+            getMesRecharges.mockResolvedValueOnce(PAYLOAD);
+            jest.advanceTimersByTime(INTERVALLE_ACTUALISATION_MS);
+            await flushPromises();
+
+            expect(getMesRecharges).toHaveBeenCalledTimes(2);
+            expect(element.shadowRoot.querySelectorAll('tbody tr')).toHaveLength(2);
+
+            // Une erreur passagère pendant le rafraîchissement ne vide pas l'écran.
+            getMesRecharges.mockRejectedValueOnce({ body: { message: 'Réseau' } });
+            jest.advanceTimersByTime(INTERVALLE_ACTUALISATION_MS);
+            await flushPromises();
+            expect(element.shadowRoot.querySelectorAll('tbody tr')).toHaveLength(2);
+
+            // Page quittée : plus d'appel.
+            document.body.removeChild(element);
+            jest.advanceTimersByTime(INTERVALLE_ACTUALISATION_MS * 3);
+            expect(getMesRecharges).toHaveBeenCalledTimes(3);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });

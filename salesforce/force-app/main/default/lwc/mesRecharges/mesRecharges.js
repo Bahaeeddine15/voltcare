@@ -2,6 +2,9 @@ import { LightningElement } from 'lwc';
 import { NavigationMixin } from 'lightning/navigation';
 import getMesRecharges from '@salesforce/apex/MesRechargesController.getMesRecharges';
 
+/** Rafraîchissement automatique : nouvelles recharges et sessions en cours sans recharger la page. */
+export const INTERVALLE_ACTUALISATION_MS = 15000;
+
 /**
  * VC-103 — Page « Mes recharges » du portail client.
  *
@@ -21,17 +24,49 @@ export default class MesRecharges extends NavigationMixin(LightningElement) {
     chargement = true;
     erreur;
 
+    minuterie;
+    numeroRequete = 0;
+    surVisibilite = () => {
+        if (document.visibilityState === 'visible') {
+            this.charger(true);
+        }
+    };
+
     connectedCallback() {
         this.selectedMois = moisCourant();
         this.moisOptions = genererMoisOptions();
         this.charger();
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
+        this.minuterie = setInterval(() => {
+            if (document.visibilityState !== 'hidden') {
+                this.charger(true);
+            }
+        }, INTERVALLE_ACTUALISATION_MS);
+        document.addEventListener('visibilitychange', this.surVisibilite);
     }
 
-    async charger() {
-        this.chargement = true;
-        this.erreur = undefined;
+    disconnectedCallback() {
+        clearInterval(this.minuterie);
+        document.removeEventListener('visibilitychange', this.surVisibilite);
+    }
+
+    /**
+     * @param silencieux true pour le rafraîchissement automatique : pas d'indicateur
+     *        de chargement, et une erreur passagère ne vide pas l'écran.
+     */
+    async charger(silencieux = false) {
+        const numero = ++this.numeroRequete;
+        if (!silencieux) {
+            this.chargement = true;
+            this.erreur = undefined;
+        }
         try {
             const res = await getMesRecharges({ mois: this.selectedMois, ville: this.selectedVille });
+            // Une réponse plus ancienne (ex. avant un changement de filtre) est ignorée.
+            if (numero !== this.numeroRequete) {
+                return;
+            }
+            this.erreur = undefined;
             this.resultat = res;
             this.selectedMois = res.mois;
             this.sessionsDecorees = (res.sessions || []).map(decorer);
@@ -40,11 +75,16 @@ export default class MesRecharges extends NavigationMixin(LightningElement) {
             // ville reste sélectionnable même quand une ville est déjà filtrée.
             this.villeOptions = construireVilleOptions(res.villesDisponibles);
         } catch (e) {
+            if (numero !== this.numeroRequete || silencieux) {
+                return;
+            }
             this.erreur = messageDe(e);
             this.resultat = undefined;
             this.sessionsDecorees = [];
         } finally {
-            this.chargement = false;
+            if (numero === this.numeroRequete) {
+                this.chargement = false;
+            }
         }
     }
 
