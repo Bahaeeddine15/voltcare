@@ -233,8 +233,6 @@
     <dashboardType>LoggedInUser</dashboardType>
     <description>Suivi du reseau VoltCare : energie, pannes, risques et reparations.</description>
     <isGridLayout>true</isGridLayout>
-    <owner>izelgue.malikaa.04860819f841@agentforce.com</owner>
-    <runningUser>izelgue.malikaa.04860819f841@agentforce.com</runningUser>
     <textColor>#000000</textColor>
     <title>Tableau de bord du responsable</title>
     <titleColor>#222222</titleColor>
