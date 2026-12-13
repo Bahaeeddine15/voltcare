@@ -1,0 +1,11 @@
+.logo {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+}
+
+.logo img {
+    height: 44px;
+    width: auto;
+    display: block;
+}
