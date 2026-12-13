@@ -22,11 +22,9 @@
           "children" : [ {
             "children" : [ {
               "attributes" : {
-                "description" : "Trouvez une borne disponible près de vous : la carte arrive très bientôt (VC-102).",
-                "dxpStyle" : { },
-                "titre" : "Carte des bornes"
+                "dxpStyle" : { }
               },
-              "definition" : "c:pageAVenir",
+              "definition" : "c:carteBornes",
               "id" : "48985d75-ad37-4e64-9d26-f4536c4443d1",
               "type" : "component"
             } ],

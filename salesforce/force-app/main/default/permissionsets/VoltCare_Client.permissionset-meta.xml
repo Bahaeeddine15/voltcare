@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
     <classAccesses>
+        <apexClass>CarteBornesController</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
         <apexClass>MesRechargesController</apexClass>
         <enabled>true</enabled>
     </classAccesses>
@@ -16,6 +20,16 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>Borne__c.Puissance_Max_kW__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Borne__c.Date_Dernier_Statut__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Station__c.Adresse__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>

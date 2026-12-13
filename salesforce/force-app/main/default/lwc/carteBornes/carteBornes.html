@@ -1,0 +1,77 @@
+<template>
+    <div class="carte-bornes">
+        <aside class="sidebar" aria-label="Liste des bornes">
+            <h1>Trouver une borne disponible</h1>
+            <div class="filters">
+                <label class="city-filter">
+                    <span class="assistive-text">Filtrer par ville</span>
+                    <select onchange={handleCityChange}>
+                        <option value="">Toutes les villes</option>
+                        <template for:each={cities} for:item="city">
+                            <option key={city} value={city}>{city}</option>
+                        </template>
+                    </select>
+                </label>
+                <label class="available-filter">
+                    <input type="checkbox" checked={availableOnly} onchange={handleAvailableOnlyChange} />
+                    Disponibles uniquement
+                </label>
+            </div>
+            <p class="result-count">{filteredCount} borne(s) · statut actualisé automatiquement</p>
+            <template if:true={errorMessage}>
+                <div class="error-message" role="alert">{errorMessage}</div>
+            </template>
+            <ul class="borne-list">
+                <template for:each={filteredBornes} for:item="borne">
+                    <li key={borne.id}>
+                        <button
+                            class="borne-item"
+                            data-id={borne.id}
+                            aria-pressed={borne.isSelected}
+                            onclick={handleSelectBorne}
+                        >
+                            <span class="borne-heading">
+                                <span class="borne-code">{borne.code}</span>
+                                <span class={borne.statusClass}>{borne.statut}</span>
+                            </span>
+                            <span class="station-line">{borne.station} · {borne.ville}, {borne.adresse}</span>
+                            <span class="borne-footer">
+                                <span>{borne.puissanceKw} kW · {borne.lastUpdated}</span>
+                                <span class="action-hint">Itinéraire ›</span>
+                            </span>
+                        </button>
+                    </li>
+                </template>
+                <template if:false={hasFilteredBornes}>
+                    <li class="empty-state">Aucune borne ne correspond à ces filtres.</li>
+                </template>
+            </ul>
+        </aside>
+
+        <section class="map-panel" aria-label="Carte des bornes">
+            <div class="map" role="application" aria-label="Carte Leaflet des bornes de recharge"></div>
+            <template if:true={selectedBorne}>
+                <article class="selected-card" aria-label="Détail de la borne sélectionnée">
+                    <div class="borne-heading">
+                        <strong>{selectedBorne.code}</strong>
+                        <span class={selectedBorne.statusClass}>{selectedBorne.statut}</span>
+                    </div>
+                    <p>{selectedBorne.station} · {selectedBorne.ville}, {selectedBorne.adresse}</p>
+                    <p>{selectedBorne.puissanceKw} kW · mis à jour à {selectedBorne.lastUpdated}</p>
+                    <div class="selected-actions">
+                        <a class="primary-action" href={directionsUrl} target="_blank" rel="noopener noreferrer">
+                            Itinéraire
+                        </a>
+                        <a class="secondary-action" href={reportUrl}>Signaler un problème</a>
+                    </div>
+                </article>
+            </template>
+            <div class="legend" aria-label="Légende des statuts">
+                <span><i class="legend-dot available"></i>Disponible</span>
+                <span><i class="legend-dot charging"></i>En charge</span>
+                <span><i class="legend-dot offline"></i>Hors service</span>
+            </div>
+            <span class="map-attribution">© OpenStreetMap contributors</span>
+        </section>
+    </div>
+</template>
