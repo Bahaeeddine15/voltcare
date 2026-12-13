@@ -1,0 +1,307 @@
+:host {
+    display: block;
+    min-height: 34rem;
+    color: #242424;
+    font-family: Arial, sans-serif;
+}
+
+.carte-bornes {
+    display: grid;
+    grid-template-columns: minmax(19rem, 30%) minmax(0, 1fr);
+    min-height: 34rem;
+    height: min(72vh, 58rem);
+    background: #fff;
+}
+
+.sidebar {
+    min-width: 0;
+    overflow-y: auto;
+    padding: 1.25rem;
+    border-right: 1px solid #e5e5e5;
+}
+
+h1 {
+    margin: 0 0 1rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.filters {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.city-filter select {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0 0.75rem;
+    border: 1px solid #c9c9c9;
+    border-radius: 0.45rem;
+    background: white;
+    color: inherit;
+}
+
+.available-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: fit-content;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid #c9c9c9;
+    border-radius: 1.25rem;
+    font-size: 0.85rem;
+}
+
+.available-filter input {
+    accent-color: #0875d1;
+}
+
+.result-count {
+    margin: 0.9rem 0 0.65rem;
+    color: #707070;
+    font-size: 0.78rem;
+}
+
+.borne-list {
+    display: grid;
+    gap: 0.65rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.borne-item {
+    display: block;
+    width: 100%;
+    padding: 0.8rem;
+    border: 1px solid #dedede;
+    border-radius: 0.45rem;
+    background: #fff;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.borne-item:hover,
+.borne-item[aria-pressed='true'] {
+    border-color: #0875d1;
+    background: #f3f8fe;
+}
+
+.borne-heading,
+.borne-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.borne-code {
+    font-weight: 700;
+}
+
+.status {
+    flex-shrink: 0;
+    padding: 0.2rem 0.55rem;
+    border-radius: 1rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.status--available {
+    background: #eaf5e8;
+    color: #248447;
+}
+
+.status--charging {
+    background: #e5f1fc;
+    color: #075da8;
+}
+
+.status--offline {
+    background: #fde7e4;
+    color: #bd001e;
+}
+
+.station-line,
+.borne-footer {
+    display: block;
+    margin-top: 0.5rem;
+    color: #626262;
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+
+.borne-footer {
+    display: flex;
+}
+
+.action-hint {
+    color: #0875d1;
+    font-weight: 700;
+}
+
+.empty-state {
+    padding: 1rem 0.25rem;
+    color: #626262;
+    font-size: 0.9rem;
+}
+
+.map-panel {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.map {
+    width: 100%;
+    height: 100%;
+    background: #edf0ec;
+}
+
+.selected-card {
+    position: absolute;
+    z-index: 500;
+    top: 1.5rem;
+    left: 50%;
+    width: min(19rem, calc(100% - 2rem));
+    padding: 1rem;
+    transform: translateX(-50%);
+    border-radius: 0.55rem;
+    background: #fff;
+    box-shadow: 0 2px 12px #0003;
+}
+
+.selected-card p {
+    margin: 0.5rem 0;
+    color: #626262;
+    font-size: 0.8rem;
+}
+
+.selected-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.selected-actions a {
+    flex: 1;
+    padding: 0.5rem;
+    border: 1px solid #0875d1;
+    border-radius: 0.25rem;
+    color: #0875d1;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+}
+
+.selected-actions .primary-action {
+    background: #0875d1;
+    color: white;
+}
+
+.legend {
+    position: absolute;
+    z-index: 400;
+    bottom: 1rem;
+    left: 1rem;
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.65rem;
+    border-radius: 0.35rem;
+    background: white;
+    font-size: 0.75rem;
+}
+
+.legend span {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.legend-dot {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+}
+
+.legend-dot.available {
+    background: #248447;
+}
+
+.legend-dot.charging {
+    background: #0875d1;
+}
+
+.legend-dot.offline {
+    background: #c00020;
+}
+
+.map-attribution {
+    position: absolute;
+    z-index: 400;
+    right: 0.4rem;
+    bottom: 0.4rem;
+    padding: 0.15rem 0.3rem;
+    background: #fff9;
+    color: #555;
+    font-size: 0.65rem;
+}
+
+.error-message {
+    margin: 0.5rem 0;
+    padding: 0.6rem;
+    border-radius: 0.3rem;
+    background: #fde7e4;
+    color: #8e0016;
+    font-size: 0.82rem;
+}
+
+.assistive-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    :host {
+        min-height: 38rem;
+    }
+
+    .carte-bornes {
+        display: flex;
+        flex-direction: column-reverse;
+        height: auto;
+        min-height: 38rem;
+    }
+
+    .map-panel {
+        flex: 0 0 55vh;
+        min-height: 22rem;
+    }
+
+    .sidebar {
+        flex: 1;
+        max-height: 45vh;
+        padding: 1rem;
+        border-top: 1px solid #e5e5e5;
+        border-right: 0;
+    }
+
+    .selected-card {
+        top: auto;
+        bottom: 1rem;
+        width: calc(100% - 2rem);
+    }
+
+    .legend {
+        top: 0.75rem;
+        bottom: auto;
+    }
+}
