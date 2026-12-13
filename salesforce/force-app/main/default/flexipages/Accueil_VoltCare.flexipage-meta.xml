@@ -5,6 +5,10 @@
         <itemInstances>
             <componentInstance>
                 <componentInstanceProperties>
+                    <name>decorate</name>
+                    <value>true</value>
+                </componentInstanceProperties>
+                <componentInstanceProperties>
                     <name>richTextValue</name>
                     <value>&lt;h2&gt;&lt;b&gt;Réseau VoltCare : supervision des bornes&lt;/b&gt;&lt;/h2&gt;&lt;p&gt;Énergie délivrée, pannes, bornes à risque et tickets en cours.&lt;/p&gt;</value>
                 </componentInstanceProperties>
@@ -19,23 +23,25 @@
                     <value>Tableau_de_bord_du_responsable</value>
                 </componentInstanceProperties>
                 <componentInstanceProperties>
-                    <name>height</name>
-                    <value>Large</value>
-                </componentInstanceProperties>
-                <componentInstanceProperties>
                     <name>hideOnError</name>
                     <value>true</value>
                 </componentInstanceProperties>
-                <componentName>flexipage:dashboard</componentName>
-                <identifier>flexipage_dashboard</identifier>
+                <componentName>desktopDashboards:embeddedDashboard</componentName>
+                <identifier>desktopDashboards_embeddedDashboard</identifier>
             </componentInstance>
         </itemInstances>
-        <name>top</name>
-        <type>Region</type>
-    </flexiPageRegions>
-    <flexiPageRegions>
         <itemInstances>
             <componentInstance>
+                <componentName>carteBornes</componentName>
+                <identifier>c_carteBornes</identifier>
+            </componentInstance>
+        </itemInstances>
+        <itemInstances>
+            <componentInstance>
+                <componentInstanceProperties>
+                    <name>enableInlineEdit</name>
+                    <value>true</value>
+                </componentInstanceProperties>
                 <componentInstanceProperties>
                     <name>entityName</name>
                     <value>Case</value>
@@ -60,52 +66,12 @@
                 <identifier>flexipage_filterListCard_qualification</identifier>
             </componentInstance>
         </itemInstances>
-        <name>bottomLeft</name>
-        <type>Region</type>
-    </flexiPageRegions>
-    <flexiPageRegions>
-        <itemInstances>
-            <componentInstance>
-                <componentInstanceProperties>
-                    <name>entityName</name>
-                    <value>Case</value>
-                </componentInstanceProperties>
-                <componentInstanceProperties>
-                    <name>filterName</name>
-                    <value>AllOpenCases</value>
-                </componentInstanceProperties>
-                <componentInstanceProperties>
-                    <name>hideActionBar</name>
-                    <value>true</value>
-                </componentInstanceProperties>
-                <componentInstanceProperties>
-                    <name>hideSearchBar</name>
-                    <value>true</value>
-                </componentInstanceProperties>
-                <componentInstanceProperties>
-                    <name>pageSize</name>
-                    <value>5</value>
-                </componentInstanceProperties>
-                <componentName>flexipage:filterListCard</componentName>
-                <identifier>flexipage_filterListCard_ouverts</identifier>
-            </componentInstance>
-        </itemInstances>
-        <name>bottomRight</name>
-        <type>Region</type>
-    </flexiPageRegions>
-    <flexiPageRegions>
-        <itemInstances>
-            <componentInstance>
-                <componentName>c:carteBornes</componentName>
-                <identifier>c_carteBornes</identifier>
-            </componentInstance>
-        </itemInstances>
-        <name>sidebar</name>
+        <name>main</name>
         <type>Region</type>
     </flexiPageRegions>
     <masterLabel>Accueil VoltCare</masterLabel>
     <template>
-        <name>home:desktopTemplate</name>
+        <name>industries_common:homeTemplateOneRegion</name>
     </template>
     <type>HomePage</type>
 </FlexiPage>
