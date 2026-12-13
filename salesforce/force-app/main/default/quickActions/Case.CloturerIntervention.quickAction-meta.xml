@@ -6,7 +6,7 @@
         <literalValue>Clôturé</literalValue>
     </fieldOverrides>
     <label>Clôturer l&apos;intervention</label>
-    <optionsCreateFeedItem>true</optionsCreateFeedItem>
+    <optionsCreateFeedItem>false</optionsCreateFeedItem>
     <quickActionLayout>
         <layoutSectionStyle>TwoColumnsLeftToRight</layoutSectionStyle>
         <quickActionLayoutColumns>
