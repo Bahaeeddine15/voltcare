@@ -2,13 +2,18 @@
   "type" : "sfdc_cms__languageSettings",
   "title" : "LanguageContent",
   "contentBody" : {
+    "defaultLocale" : "fr",
     "languages" : [ {
-      "locale" : "en_US",
-      "label" : "English (US)",
       "isActive" : true,
-      "isAuthoringOnly" : false
-    } ],
-    "defaultLocale" : "en_US"
+      "isAuthoringOnly" : false,
+      "label" : "French",
+      "locale" : "fr"
+    }, {
+      "isActive" : true,
+      "isAuthoringOnly" : false,
+      "label" : "English (US)",
+      "locale" : "en_US"
+    } ]
   },
   "urlName" : "languagecontent"
 }

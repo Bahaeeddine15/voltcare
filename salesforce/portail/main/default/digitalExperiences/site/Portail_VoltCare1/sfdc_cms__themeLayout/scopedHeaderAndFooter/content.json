@@ -26,7 +26,9 @@
           },
           "children" : [ {
             "children" : [ {
-              "attributes" : { },
+              "attributes" : {
+                "dxpStyle" : { }
+              },
               "definition" : "c:logoPortail",
               "id" : "b3e8d5c4-6a2f-4e19-9d7b-58c0a1f2e6d4",
               "type" : "component"
@@ -68,6 +70,7 @@
                     "dropdownTextDecorationOverride" : "",
                     "dropdownTextStyle" : "body-regular",
                     "dropdownTopBorderRadius" : "5px",
+                    "dxpStyle" : { },
                     "fontSizeOverride" : "",
                     "fontWeightOverride" : "",
                     "iconSize" : "xx-small",
@@ -95,6 +98,7 @@
                 "children" : [ {
                   "attributes" : {
                     "burgerIconHorizontalAlignment" : "right",
+                    "dxpStyle" : { },
                     "modalAccordionIconSize" : "xx-small",
                     "modalActiveBackgroundColor" : "rgba(255, 255, 255, 0)",
                     "modalActiveLineWeight" : "5px",
