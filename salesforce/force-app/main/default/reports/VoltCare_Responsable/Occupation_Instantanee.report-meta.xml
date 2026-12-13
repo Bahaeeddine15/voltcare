@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Report xmlns="http://soap.sforce.com/2006/04/metadata">
+    <columns>
+        <aggregateTypes>Average</aggregateTypes>
+        <field>FORMULA1</field>
+    </columns>
+    <customDetailFormulas>
+        <calculatedFormula>IF(ISPICKVAL(Borne__c.Statut__c, &quot;En charge&quot;), 100, 0)</calculatedFormula>
+        <dataType>Double</dataType>
+        <description>100 if current status is En charge; otherwise 0.</description>
+        <developerName>FORMULA1</developerName>
+        <label>Occupation instantanee (%)</label>
+        <scale>0</scale>
+    </customDetailFormulas>
+    <description>Instantane : bornes en charge / bornes totales x 100; pas un taux sur une periode.</description>
+    <format>Summary</format>
+    <groupingsDown>
+        <dateGranularity>Day</dateGranularity>
+        <field>CUST_NAME</field>
+        <sortOrder>Asc</sortOrder>
+    </groupingsDown>
+    <name>Bornes actuellement en charge (%)</name>
+    <params>
+        <name>co</name>
+        <value>1</value>
+    </params>
+    <reportType>CustomEntityCustomEntity$Station__c$Borne__c</reportType>
+    <scope>organization</scope>
+    <showDetails>true</showDetails>
+    <showGrandTotal>true</showGrandTotal>
+    <showSubTotals>true</showSubTotals>
+    <timeFrameFilter>
+        <dateColumn>CUST_CREATED_DATE</dateColumn>
+        <interval>INTERVAL_CUSTOM</interval>
+    </timeFrameFilter>
+</Report>

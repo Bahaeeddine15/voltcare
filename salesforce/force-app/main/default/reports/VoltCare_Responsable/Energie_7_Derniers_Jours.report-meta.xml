@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Report xmlns="http://soap.sforce.com/2006/04/metadata">
+    <columns>
+        <aggregateTypes>Sum</aggregateTypes>
+        <field>Station__c.Bornes__r.Sessions_Recharge__r$Energie_kWh__c</field>
+    </columns>
+    <description>Energie totale des sessions terminées des 7 derniers jours.</description>
+    <filter>
+        <criteriaItems>
+            <column>Station__c.Bornes__r.Sessions_Recharge__r$Statut__c</column>
+            <columnToColumn>false</columnToColumn>
+            <isUnlocked>false</isUnlocked>
+            <operator>equals</operator>
+            <value>Terminée</value>
+        </criteriaItems>
+        <language>en_US</language>
+    </filter>
+    <format>Summary</format>
+    <groupingsDown>
+        <dateGranularity>Day</dateGranularity>
+        <field>Station__c$Ville__c</field>
+        <sortOrder>Asc</sortOrder>
+    </groupingsDown>
+    <name>Energie delivrée - 7 derniers jours</name>
+    <params>
+        <name>co</name>
+        <value>1</value>
+    </params>
+    <reportType>Stations_with_Bornes_with_Sessions_Recharge__c</reportType>
+    <scope>organization</scope>
+    <showDetails>true</showDetails>
+    <showGrandTotal>true</showGrandTotal>
+    <showSubTotals>true</showSubTotals>
+    <timeFrameFilter>
+        <dateColumn>Station__c.Bornes__r.Sessions_Recharge__r$Date_Debut__c</dateColumn>
+        <interval>INTERVAL_LAST7</interval>
+    </timeFrameFilter>
+</Report>
