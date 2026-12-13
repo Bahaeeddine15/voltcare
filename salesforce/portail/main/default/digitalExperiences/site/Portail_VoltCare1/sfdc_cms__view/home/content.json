@@ -21,7 +21,9 @@
           },
           "children" : [ {
             "children" : [ {
-              "attributes" : { },
+              "attributes" : {
+                "dxpStyle" : { }
+              },
               "definition" : "c:accueilPortail",
               "id" : "1071f920-b47c-4c52-bfd5-f29725bd2ea8",
               "type" : "component"

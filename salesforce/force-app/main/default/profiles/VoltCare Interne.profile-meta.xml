@@ -6,6 +6,15 @@
         <visible>true</visible>
     </applicationVisibilities>
     <custom>true</custom>
+    <layoutAssignments>
+        <layout>Borne__c-Borne Layout</layout>
+    </layoutAssignments>
+    <layoutAssignments>
+        <layout>Case-Case Layout</layout>
+    </layoutAssignments>
+    <layoutAssignments>
+        <layout>Station__c-Station Layout</layout>
+    </layoutAssignments>
     <userLicense>Salesforce</userLicense>
     <userPermissions>
         <enabled>true</enabled>

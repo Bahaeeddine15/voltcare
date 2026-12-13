@@ -99,15 +99,24 @@
     .tableau td {
         display: flex;
         justify-content: space-between;
+        align-items: baseline;
         gap: 1rem;
+        box-sizing: border-box;
         border: none;
         padding: 0.35rem 0.75rem;
         text-align: right;
+        /* SLDS met les cellules en nowrap : sur téléphone, l'adresse de la station débordait. */
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
     .tableau td::before {
         content: attr(data-label);
+        flex-shrink: 0;
         font-weight: 600;
         color: #706e6b;
         text-align: left;
+    }
+    .tableau .valeur {
+        white-space: nowrap;
     }
 }

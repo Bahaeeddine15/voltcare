@@ -58,8 +58,7 @@
                     <p class="kpi-valeur">{resume.nombreRecharges}</p>
                     <template lwc:if={aDerniereRecharge}>
                         <p class="kpi-sous">
-                            Dernière :
-                            <lightning-formatted-date-time
+                            Dernière&nbsp;:&nbsp;<lightning-formatted-date-time
                                 value={resume.derniereRecharge}
                                 day="2-digit"
                                 month="2-digit"
@@ -119,10 +118,13 @@
                                     <td data-label="Station">{session.station}</td>
                                     <td data-label="Durée">{session.dureeAffichee}</td>
                                     <td data-label="Énergie">
-                                        <lightning-formatted-number
-                                            value={session.energieKwh}
-                                            maximum-fraction-digits="1"
-                                        ></lightning-formatted-number> kWh
+                                        <span class="valeur"
+                                            ><lightning-formatted-number
+                                                value={session.energieKwh}
+                                                maximum-fraction-digits="1"
+                                            ></lightning-formatted-number
+                                            >&nbsp;kWh</span
+                                        >
                                     </td>
                                     <td data-label="Statut">
                                         <span class={session.statutClasse}>{session.statut}</span>
