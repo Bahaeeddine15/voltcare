@@ -8,6 +8,11 @@
     <columns>NAME</columns>
     <columns>CASES.CREATED_DATE</columns>
     <filterScope>Queue</filterScope>
+    <filters>
+        <field>CASES.STATUS</field>
+        <operation>equals</operation>
+        <value>À qualifier</value>
+    </filters>
     <label>Qualification des signalements</label>
     <queue>Qualification_des_signalements</queue>
     <sharedTo>
