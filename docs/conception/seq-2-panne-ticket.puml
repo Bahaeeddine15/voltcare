@@ -32,7 +32,7 @@ else aucun ticket ouvert
   note right of NE : l'abonné s'exécute en tant qu'administrateur\n(PlatformEventSubscriberConfig) : seul lui a\naccès aux secrets Telegram (securite.md §7)
   NE -> Q : System.enqueueJob(…)
   note right of Q : un trigger ne peut pas faire d'appel\nexterne : on passe par un Queueable
-  Q -> NC : POST callout:Telegram/sendMessage\n(chat_id = Telegram_Chat_Id~__c du technicien\npuis du responsable)
+  Q -> NC : POST callout:Telegram_Legacy/sendMessage\n(chat_id = Telegram_Chat_Id~__c du technicien\npuis du responsable)
   NC -> TG : requête HTTPS avec le jeton du bot
   TG --> Q : 200 OK
   alt erreur Telegram

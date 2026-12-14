@@ -17,13 +17,15 @@ private class TicketAutomatisationTest {
         update new Borne__c(Id=f.borne.Id, Score_Risque__c=70);
         System.assertEquals(0, [SELECT COUNT() FROM Case WHERE Borne__c=:f.borne.Id]);
         update new Borne__c(Id=f.borne.Id, Score_Risque__c=71);
-        Case c = [SELECT Type, Origin, Status, Score_Risque_Creation__c, OwnerId FROM Case WHERE Borne__c=:f.borne.Id];
+        Case c = [SELECT Id, Type, Origin, Status, Score_Risque_Creation__c, OwnerId FROM Case WHERE Borne__c=:f.borne.Id];
         System.assertEquals('Maintenance préventive', c.Type);
         System.assertEquals('Prédiction IA', c.Origin);
         System.assertEquals('Nouveau', c.Status);
         System.assertEquals(71, c.Score_Risque_Creation__c);
         System.assertEquals(f.tech.Id, c.OwnerId);
-        System.assertEquals(0, NotificationTicketHandler.evenementsPubliesPourTest.size(), 'La création ne doit pas publier un événement de réaffectation.');
+        System.assertEquals(1, NotificationTicketHandler.evenementsPubliesPourTest.size(), 'La création publie un événement.');
+        System.assertEquals('CREATION', NotificationTicketHandler.evenementsPubliesPourTest[0].Type_Notification__c);
+        System.assertEquals(String.valueOf(c.Id), NotificationTicketHandler.evenementsPubliesPourTest[0].Case_Id__c);
     }
     @IsTest static void openCasePreventsPreventiveDuplicate() {
         Fixture f = fixture('RISK2', false);
@@ -58,7 +60,8 @@ private class TicketAutomatisationTest {
         insert c;
         c = [SELECT OwnerId FROM Case WHERE Id=:c.Id];
         System.assertEquals(f.tech.Id, c.OwnerId);
-        System.assertEquals(0, NotificationTicketHandler.evenementsPubliesPourTest.size(), 'La création ne doit pas publier de notification de réaffectation.');
+        System.assertEquals(1, NotificationTicketHandler.evenementsPubliesPourTest.size());
+        System.assertEquals('CREATION', NotificationTicketHandler.evenementsPubliesPourTest[0].Type_Notification__c);
         NotificationTicketHandler.evenementsPubliesPourTest.clear();
         Test.startTest(); update new Case(Id=c.Id, OwnerId=f.tech2.Id); Test.stopTest();
         c = [SELECT OwnerId FROM Case WHERE Id=:c.Id]; System.assertEquals(f.tech2.Id, c.OwnerId);
@@ -76,6 +79,31 @@ private class TicketAutomatisationTest {
         c = [SELECT OwnerId, Subject FROM Case WHERE Id=:c.Id];
         System.assertEquals(f.manager.Id, c.OwnerId); System.assertEquals('Subject changed', c.Subject);
         System.assertEquals(0, NotificationTicketHandler.evenementsPubliesPourTest.size(), 'Un utilisateur sans le Permission Set technicien ne doit pas être notifié.');
+    }
+    @IsTest static void passageAQualifierPublieUneNotificationPourLeResponsable() {
+        Fixture f = fixture('QUAL2', false);
+        Case c = new Case(
+            Subject='Signalement à qualifier',
+            Type='Signalement',
+            Origin='Portail client',
+            Status='Nouveau',
+            Priority='Low',
+            Borne__c=f.borne.Id
+        );
+        insert c;
+        NotificationTicketHandler.evenementsPubliesPourTest.clear();
+
+        update new Case(Id=c.Id, Status='À qualifier');
+
+        System.assertEquals(1, NotificationTicketHandler.evenementsPubliesPourTest.size());
+        System.assertEquals(
+            'QUALIFICATION',
+            NotificationTicketHandler.evenementsPubliesPourTest[0].Type_Notification__c
+        );
+        System.assertEquals(
+            String.valueOf(c.Id),
+            NotificationTicketHandler.evenementsPubliesPourTest[0].Case_Id__c
+        );
     }
     @IsTest static void reassignmentToQueueDoesNotFail() {
         Fixture f = fixture('QUEUE', false);
