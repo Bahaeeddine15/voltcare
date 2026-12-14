@@ -146,3 +146,39 @@ Le dernier script rattache les 6 stations au technicien de démo (à relancer ap
 - Vues de liste **« Tous »** sur Station, Borne et Session (les objets créés par metadata n'ont que « Recently Viewed »)
 
 > Après un changement de permissions ou d'onglets : se **déconnecter / reconnecter**, Lightning garde la barre de navigation en cache.
+
+## 8. Notifications Telegram (US-26)
+
+- Le Named Credential doit avoir le nom API `Telegram_Legacy` et l’URL de base
+  Telegram configurée dans l’org. Le jeton fait partie de l’URL et doit rester
+  uniquement dans les paramètres Salesforce, jamais dans Git. Utiliser **No
+  Authentication**; aucune External Credential Telegram n’est requise.
+- Renseigner `User.Telegram_Chat_Id__c` pour le technicien et le responsable de
+  démo. Les notifications sont envoyées en conversations privées pour pouvoir
+  réserver les tickets « À qualifier » au responsable.
+- Déployer d’abord le trigger `NotificationTicketEventTrigger`, puis créer et
+  déployer un `PlatformEventSubscriberConfig` pour ce trigger avec un utilisateur
+  administrateur actif de l’org cible et un `batchSize` de `40`. Le nom
+  d’utilisateur est propre à chaque org : ne pas committer cette valeur.
+
+Exemple de configuration à générer localement après le déploiement du trigger
+(`platformEventSubscriberConfigs/NotificationTicketEventTrigger.platformEventSubscriberConfig-meta.xml`) :
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<PlatformEventSubscriberConfig xmlns="http://soap.sforce.com/2006/04/metadata">
+    <batchSize>40</batchSize>
+    <isProtected>false</isProtected>
+    <masterLabel>Notification Ticket Telegram</masterLabel>
+    <platformEventConsumer>NotificationTicketEventTrigger</platformEventConsumer>
+    <user>REMPLACER_PAR_LE_USERNAME_ADMIN_DE_L_ORG</user>
+</PlatformEventSubscriberConfig>
+```
+
+Après avoir remplacé le nom d’utilisateur, déployer le fichier depuis `salesforce/` :
+
+```
+sf project deploy start --source-dir force-app/main/default/platformEventSubscriberConfigs/NotificationTicketEventTrigger.platformEventSubscriberConfig-meta.xml --target-org <alias>
+```
+
+Ne pas committer ce fichier org-spécifique.

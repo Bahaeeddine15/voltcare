@@ -1,6 +1,6 @@
-trigger CaseNotificationTrigger on Case (after update) {
+trigger CaseNotificationTrigger on Case (after insert, after update) {
     NotificationTicketHandler.traiter(
         Trigger.new,
-        Trigger.oldMap
+        Trigger.isUpdate ? Trigger.oldMap : null
     );
 }
