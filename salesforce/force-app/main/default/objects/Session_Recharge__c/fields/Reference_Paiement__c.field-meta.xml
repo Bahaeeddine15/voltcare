@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Reference_Paiement__c</fullName>
+    <description>VC-55 : identifiant du paiement Stripe (pi_...), pour le retrouver dans le Dashboard Stripe.</description>
+    <externalId>false</externalId>
+    <label>Référence du paiement</label>
+    <length>255</length>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

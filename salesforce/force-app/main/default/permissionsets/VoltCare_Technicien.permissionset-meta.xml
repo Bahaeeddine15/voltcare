@@ -4,6 +4,10 @@
         <apexClass>CarteBornesController</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <classAccesses>
+        <apexClass>ResumeBorneController</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <description>Accès du technicien aux équipements et tickets VoltCare.</description>
     <fieldPermissions>
         <editable>false</editable>

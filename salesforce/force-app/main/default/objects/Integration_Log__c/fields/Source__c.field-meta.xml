@@ -24,6 +24,16 @@
                 <default>false</default>
                 <label>TELEGRAM</label>
             </value>
+            <value>
+                <fullName>AGENTFORCE</fullName>
+                <default>false</default>
+                <label>AGENTFORCE</label>
+            </value>
+            <value>
+                <fullName>STRIPE</fullName>
+                <default>false</default>
+                <label>STRIPE</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>

@@ -59,6 +59,10 @@ public with sharing class MesRechargesController {
         @AuraEnabled public Integer dureeMinutes;
         @AuraEnabled public Decimal energieKwh;
         @AuraEnabled public String statut;
+        // VC-55 — paiement (Stripe, mode test)
+        @AuraEnabled public String statutPaiement;   // Payée, En attente, ou null (non payée)
+        @AuraEnabled public Decimal montantMad;      // null si rien à payer
+        @AuraEnabled public Boolean payable;
     }
 
     /**
@@ -169,7 +173,7 @@ public with sharing class MesRechargesController {
         public List<Session_Recharge__c> parClientEtMois(Id contactId, Datetime debut, Datetime fin) {
             return [
                 SELECT Id, Date_Debut__c, Date_Fin__c, Duree_Minutes__c,
-                       Energie_kWh__c, Statut__c,
+                       Energie_kWh__c, Statut__c, Statut_Paiement__c, Montant_MAD__c,
                        Borne__c, Borne__r.Code_Borne__c,
                        Borne__r.Station__r.Ville__c, Borne__r.Station__r.Adresse__c
                 FROM Session_Recharge__c
@@ -196,6 +200,13 @@ public with sharing class MesRechargesController {
             : session.Duree_Minutes__c.intValue();
         recharge.energieKwh = session.Energie_kWh__c;
         recharge.statut = session.Statut__c;
+        recharge.statutPaiement = session.Statut_Paiement__c;
+        recharge.payable = PaiementStripeController.estPayable(session);
+        if (session.Statut_Paiement__c == PaiementStripeController.PAYEE) {
+            recharge.montantMad = session.Montant_MAD__c;   // montant réellement payé
+        } else if (recharge.payable) {
+            recharge.montantMad = PaiementStripeController.montant(session.Energie_kWh__c);
+        }
         return recharge;
     }
 

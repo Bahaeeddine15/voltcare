@@ -34,6 +34,11 @@
             </div>
         </template>
 
+        <!-- Paiement (VC-55) -->
+        <template lwc:if={message}>
+            <div class={messageClasse} role="status">{message}</div>
+        </template>
+
         <!-- Erreur -->
         <template lwc:if={erreur}>
             <div class="slds-box slds-theme_error slds-var-m-top_small erreur" role="alert">{erreur}</div>
@@ -99,6 +104,7 @@
                                 <th scope="col">Durée</th>
                                 <th scope="col">Énergie</th>
                                 <th scope="col">Statut</th>
+                                <th scope="col">Paiement</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -128,6 +134,34 @@
                                     </td>
                                     <td data-label="Statut">
                                         <span class={session.statutClasse}>{session.statut}</span>
+                                    </td>
+                                    <td data-label="Paiement">
+                                        <span class="paiement">
+                                            <template lwc:if={session.montantMad}>
+                                                <span class="valeur"
+                                                    ><lightning-formatted-number
+                                                        value={session.montantMad}
+                                                        minimum-fraction-digits="2"
+                                                        maximum-fraction-digits="2"
+                                                    ></lightning-formatted-number
+                                                    >&nbsp;MAD</span
+                                                >
+                                            </template>
+                                            <template lwc:if={session.payee}>
+                                                <span class="statut statut_succes">Payée</span>
+                                            </template>
+                                            <template lwc:elseif={session.payable}>
+                                                <lightning-button
+                                                    class="payer"
+                                                    label={session.libellePayer}
+                                                    variant="brand-outline"
+                                                    data-id={session.id}
+                                                    disabled={paiementEnCours}
+                                                    onclick={payer}
+                                                ></lightning-button>
+                                            </template>
+                                            <template lwc:else>—</template>
+                                        </span>
                                     </td>
                                 </tr>
                             </template>

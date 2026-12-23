@@ -11,6 +11,14 @@ public without sharing class NotificationTelegram implements Queueable, Database
     private static final String PERMISSION_SET_RESPONSABLE = 'VoltCare_Responsable';
     private static final String TYPE_JOURNAL = 'TELEGRAM_SEND';
 
+    /**
+     * Les responsables sont lus dans l'org, même pendant un test : dès que l'un d'eux a un
+     * chat Telegram, tout test qui crée un ticket tenterait un envoi réel (interdit).
+     * Seul NotificationTelegramTest, qui simule Telegram, active l'envoi.
+     */
+    @TestVisible
+    private static Boolean envoiSimuleEnTest = false;
+
     private List<String> idsTickets;
     private List<String> typesNotifications;
     private Integer indexDebut;
@@ -388,6 +396,10 @@ public without sharing class NotificationTelegram implements Queueable, Database
         Case ticket,
         List<Integration_Log__c> journaux
     ) {
+        if (Test.isRunningTest() && !envoiSimuleEnTest) {
+            return;
+        }
+
         HttpRequest requete = new HttpRequest();
         requete.setEndpoint('callout:Telegram_Legacy/sendMessage');
         requete.setMethod('POST');

@@ -68,6 +68,32 @@
     color: #14487f;
 }
 
+/* Paiement (VC-55) */
+.paiement {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.valeur {
+    white-space: nowrap;
+}
+.message {
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    border-radius: 0.5rem;
+    background: #eef4ff;
+    color: #14487f;
+}
+.message_succes {
+    background: #defbe6;
+    color: #0b6e4f;
+}
+.message_alerte {
+    background: #fef5e5;
+    color: #8c4b00;
+}
+
 /* État vide */
 .vide {
     padding: 1.5rem;
@@ -116,7 +142,7 @@
         color: #706e6b;
         text-align: left;
     }
-    .tableau .valeur {
-        white-space: nowrap;
+    .tableau .paiement {
+        justify-content: flex-end;
     }
 }

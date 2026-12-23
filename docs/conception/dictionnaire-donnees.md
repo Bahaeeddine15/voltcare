@@ -90,6 +90,11 @@ Colonne **Rempli par** : *Trigger* = trigger Apex sur `Borne_Event__e` · *IA* =
 | `Duree_Minutes__c` | Durée (min) | Number(6,0) | | Trigger (SESSION_FIN) | |
 | `Statut__c` | Statut | Picklist : En cours, Terminée, Interrompue | ✔ | Trigger | **Interrompue** si la raison d'arrêt est `EmergencyStop`, `PowerLoss` ou `Other` |
 | `Raison_Arret__c` | Raison d'arrêt | Text(20) | | Trigger (SESSION_FIN) | Valeur OCPP brute |
+| `Statut_Paiement__c` | Statut du paiement | Picklist : En attente, Payée | | Apex (Stripe) | Vide = non payée |
+| `Montant_MAD__c` | Montant (MAD) | Number(6,2) | | Apex (Stripe) | Figé à l'ouverture du paiement |
+| `Date_Paiement__c` | Date du paiement | DateTime | | Apex (Stripe) | |
+| `Reference_Paiement__c` | Référence du paiement | Text(255) | | Apex (Stripe) | Identifiant Stripe `pi_…` |
+| `Stripe_Session_Id__c` | Session Stripe | Text(255) | | Apex (Stripe) | Page de paiement `cs_test_…` |
 
 ---
 
@@ -175,7 +180,7 @@ Colonne **Rempli par** : *Trigger* = trigger Apex sur `Borne_Event__e` · *IA* =
 | Champ API | Libellé | Type | Oblig. | Rempli par | Description |
 |---|---|---|:-:|---|---|
 | `Name` | N° | Auto Number `LOG-{000000}` | ✔ | Système | |
-| `Source__c` | Source | Picklist : PASSERELLE, API_IA, TELEGRAM | ✔ | Apex | |
+| `Source__c` | Source | Picklist : PASSERELLE, API_IA, TELEGRAM, AGENTFORCE, STRIPE | ✔ | Apex | |
 | `Niveau__c` | Niveau | Picklist : INFO, ERREUR | ✔ | Apex | |
 | `Type_Evenement__c` | Type d'événement | Text(30) | | Apex | Ex. `STATUT`, `POST /v1/predict` |
 | `Code_Borne__c` | Code borne | Text(20) | | Apex | |
