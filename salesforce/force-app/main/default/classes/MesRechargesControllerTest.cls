@@ -206,6 +206,12 @@ private class MesRechargesControllerTest {
         System.assertEquals(41, resultat.resume.dureeMoyenneMinutes, 'Moyenne de 47, 12 et 65');
         System.assertEquals('MRK-001', resultat.sessions[0].codeBorne, 'La plus récente en tête (jour 5)');
         System.assertEquals(18.4, resultat.sessions[0].energieKwh);
+        // VC-55 : une session terminée est payable, une session interrompue ne l'est pas.
+        System.assertEquals(true, resultat.sessions[0].payable, 'Session terminée : payable');
+        System.assertEquals(73.60, resultat.sessions[0].montantMad, '18,4 kWh x 4 MAD');
+        System.assertEquals('Interrompue', resultat.sessions[2].statut);
+        System.assertEquals(false, resultat.sessions[2].payable, 'Session interrompue : non payable');
+        System.assertEquals(null, resultat.sessions[2].montantMad);
     }
 
     @IsTest

@@ -1,9 +1,15 @@
 import { LightningElement } from 'lwc';
 import { NavigationMixin } from 'lightning/navigation';
 import getMesRecharges from '@salesforce/apex/MesRechargesController.getMesRecharges';
+import demarrerPaiement from '@salesforce/apex/PaiementStripeController.demarrerPaiement';
+import verifierPaiement from '@salesforce/apex/PaiementStripeController.verifierPaiement';
+import { ouvrirPage } from 'c/redirection';
 
 /** Rafraîchissement automatique : nouvelles recharges et sessions en cours sans recharger la page. */
 export const INTERVALLE_ACTUALISATION_MS = 15000;
+
+const PAYEE = 'Payée';
+const EN_ATTENTE = 'En attente';
 
 /**
  * VC-103 — Page « Mes recharges » du portail client.
@@ -13,6 +19,10 @@ export const INTERVALLE_ACTUALISATION_MS = 15000;
  * Toutes les données viennent de MesRechargesController.getMesRecharges(mois, ville) ;
  * le composant ne fabrique aucune donnée de session. Le ContactId n'est jamais
  * manipulé côté client : il est dérivé de l'utilisateur connecté côté serveur.
+ *
+ * VC-55 — Le bouton « Payer » ouvre la page de paiement Stripe (mode test). Au retour,
+ * l'adresse contient ?session=…&paiement=retour : Apex demande alors à Stripe si la
+ * session est payée ; ce que dit l'adresse n'est jamais pris pour une preuve.
  */
 export default class MesRecharges extends NavigationMixin(LightningElement) {
     resultat;
@@ -23,6 +33,11 @@ export default class MesRecharges extends NavigationMixin(LightningElement) {
     selectedVille = '';
     chargement = true;
     erreur;
+    message;
+    messageType;
+    paiementEnCours = false;
+    /** Paiements en attente déjà vérifiés auprès de Stripe : une seule fois par ouverture de page. */
+    paiementsVerifies = new Set();
 
     minuterie;
     numeroRequete = 0;
@@ -32,10 +47,21 @@ export default class MesRecharges extends NavigationMixin(LightningElement) {
         }
     };
 
+    /** Bouton « Précédent » depuis Stripe : le navigateur réaffiche la page figée, boutons désactivés. */
+    surRetourNavigateur = (event) => {
+        if (event.persisted) {
+            this.paiementEnCours = false;
+            this.afficherMessage(undefined);
+            this.paiementsVerifies.clear();
+            this.charger(true);
+        }
+    };
+
     connectedCallback() {
         this.selectedMois = moisCourant();
         this.moisOptions = genererMoisOptions();
         this.charger();
+        this.traiterRetourPaiement();
         // eslint-disable-next-line @lwc/lwc/no-async-operation
         this.minuterie = setInterval(() => {
             if (document.visibilityState !== 'hidden') {
@@ -43,11 +69,13 @@ export default class MesRecharges extends NavigationMixin(LightningElement) {
             }
         }, INTERVALLE_ACTUALISATION_MS);
         document.addEventListener('visibilitychange', this.surVisibilite);
+        window.addEventListener('pageshow', this.surRetourNavigateur);
     }
 
     disconnectedCallback() {
         clearInterval(this.minuterie);
         document.removeEventListener('visibilitychange', this.surVisibilite);
+        window.removeEventListener('pageshow', this.surRetourNavigateur);
     }
 
     /**
@@ -74,6 +102,7 @@ export default class MesRecharges extends NavigationMixin(LightningElement) {
             // tout le mois AVANT le filtre ville : la liste reste complète et une autre
             // ville reste sélectionnable même quand une ville est déjà filtrée.
             this.villeOptions = construireVilleOptions(res.villesDisponibles);
+            this.verifierPaiementsEnAttente();
         } catch (e) {
             if (numero !== this.numeroRequete || silencieux) {
                 return;
@@ -97,6 +126,90 @@ export default class MesRecharges extends NavigationMixin(LightningElement) {
     changerVille(event) {
         this.selectedVille = event.detail.value;
         this.charger();
+    }
+
+    async payer(event) {
+        const sessionId = event.target.dataset.id;
+        this.paiementEnCours = true;
+        this.afficherMessage('Ouverture de la page de paiement sécurisée…');
+        try {
+            const paiement = await demarrerPaiement({ sessionId, cheminRetour: window.location.pathname });
+            if (paiement.url && !paiement.erreur) {
+                // Le bouton reste désactivé : le navigateur quitte la page.
+                ouvrirPage(paiement.url);
+                return;
+            }
+            this.afficherResultatPaiement(paiement);
+            this.charger(true);
+        } catch (e) {
+            this.afficherMessage(messageDe(e), 'alerte');
+        }
+        this.paiementEnCours = false;
+    }
+
+    /** Retour de Stripe : le client a payé (« retour ») ou renoncé (« annule »). */
+    async traiterRetourPaiement() {
+        const parametres = new URLSearchParams(window.location.search);
+        const issue = parametres.get('paiement');
+        const sessionId = parametres.get('session');
+        if (!issue || !sessionId) {
+            return;
+        }
+        // Adresse nettoyée : recharger la page ne doit pas rejouer le message.
+        window.history.replaceState(window.history.state, '', window.location.pathname);
+        this.paiementsVerifies.add(sessionId);
+        if (issue !== 'retour') {
+            this.afficherMessage('Paiement annulé. Vous pouvez le reprendre quand vous voulez.');
+            return;
+        }
+        this.afficherMessage('Vérification du paiement…');
+        try {
+            this.afficherResultatPaiement(await verifierPaiement({ sessionId }));
+            this.charger(true);
+        } catch (e) {
+            this.afficherMessage(messageDe(e), 'alerte');
+        }
+    }
+
+    /**
+     * Le client a pu payer puis fermer l'onglet avant de revenir : la session est restée
+     * « En attente ». On le vérifie en silence ; seul un paiement confirmé est annoncé.
+     */
+    async verifierPaiementsEnAttente() {
+        if (this.paiementEnCours) {
+            return;
+        }
+        const aVerifier = this.sessionsDecorees.filter(
+            (s) => s.statutPaiement === EN_ATTENTE && !this.paiementsVerifies.has(s.id)
+        );
+        aVerifier.forEach((s) => this.paiementsVerifies.add(s.id));
+        const resultats = await Promise.all(
+            aVerifier.map((s) => verifierPaiement({ sessionId: s.id }).catch(() => null))
+        );
+        const confirme = resultats.find((r) => r && r.statut === PAYEE);
+        if (confirme) {
+            this.afficherResultatPaiement(confirme);
+            this.charger(true);
+        }
+    }
+
+    afficherResultatPaiement(paiement) {
+        if (paiement.erreur) {
+            this.afficherMessage(paiement.erreur, 'alerte');
+        } else if (paiement.statut === PAYEE) {
+            this.afficherMessage('Paiement confirmé. Merci, votre recharge est réglée.', 'succes');
+        } else {
+            this.afficherMessage('Le paiement n’est pas encore confirmé. Vous pouvez le reprendre ci-dessous.', 'alerte');
+        }
+    }
+
+    afficherMessage(texte, type) {
+        this.message = texte;
+        this.messageType = type;
+    }
+
+    get messageClasse() {
+        return this.messageType ? `message message_${this.messageType}` : 'message';
     }
 
     ouvrirMonCompte() {
@@ -142,7 +255,9 @@ function decorer(session) {
         ...session,
         station: [session.ville, session.adresse].filter(Boolean).join(' · '),
         dureeAffichee: formatDuree(session.dureeMinutes),
-        statutClasse: classeStatut(session.statut)
+        statutClasse: classeStatut(session.statut),
+        payee: session.statutPaiement === PAYEE,
+        libellePayer: session.statutPaiement === EN_ATTENTE ? 'Reprendre' : 'Payer'
     };
 }
 

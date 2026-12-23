@@ -1,0 +1,73 @@
+<template>
+    <lightning-card title="Résumé IA de la borne" icon-name="utility:einstein">
+        <lightning-button
+            slot="actions"
+            label={libelleBouton}
+            variant="brand"
+            disabled={chargement}
+            onclick={generer}
+        ></lightning-button>
+
+        <div class="contenu slds-var-p-horizontal_medium">
+            <template lwc:if={afficherInvitation}>
+                <p class="slds-text-color_weak">
+                    Pannes récentes, tendance de température, score de risque et points à vérifier avant
+                    d'intervenir.
+                </p>
+            </template>
+
+            <template lwc:if={chargement}>
+                <div class="attente slds-is-relative">
+                    <lightning-spinner alternative-text="Rédaction du résumé" size="small"></lightning-spinner>
+                </div>
+            </template>
+
+            <template lwc:if={erreur}>
+                <p class="erreur slds-text-color_error" role="alert">{erreur}</p>
+            </template>
+
+            <template lwc:if={resultat}>
+                <template lwc:if={resultat.resume}>
+                    <div class="resume">
+                        <template for:each={lignesResume} for:item="ligne">
+                            <p key={ligne.cle} class="slds-var-m-bottom_x-small">
+                                <strong>{ligne.rubrique}</strong>{ligne.texte}
+                            </p>
+                        </template>
+                    </div>
+                </template>
+                <template lwc:if={resultat.avertissement}>
+                    <p class="avertissement slds-var-m-bottom_small" role="status">{resultat.avertissement}</p>
+                </template>
+
+                <template lwc:if={resultat.resume}>
+                    <lightning-button
+                        class="bascule"
+                        variant="base"
+                        label={libelleDonnees}
+                        onclick={basculerDonnees}
+                    ></lightning-button>
+                </template>
+                <template lwc:if={donneesVisibles}>
+                    <div class="donnees slds-var-m-top_x-small">
+                        <template for:each={lignesDonnees} for:item="ligne">
+                            <p key={ligne.cle}>{ligne.texte}</p>
+                        </template>
+                    </div>
+                </template>
+
+                <p class="slds-text-body_small slds-text-color_weak slds-var-m-top_small">
+                    Borne {resultat.codeBorne} ·
+                    <lightning-formatted-date-time
+                        value={resultat.genereLe}
+                        day="2-digit"
+                        month="2-digit"
+                        hour="2-digit"
+                        minute="2-digit"
+                    ></lightning-formatted-date-time>
+                    <template lwc:if={resultat.resume}> · Rédigé par une IA : à vérifier avant d'intervenir.</template>
+                </p>
+            </template>
+        </div>
+    </lightning-card>
+</template>

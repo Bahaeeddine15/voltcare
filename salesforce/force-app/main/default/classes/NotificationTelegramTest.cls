@@ -127,6 +127,7 @@ private class NotificationTelegramTest {
         responseBody = corps;
         throwCallout = false;
 
+        NotificationTelegram.envoiSimuleEnTest = true;
         Test.setMock(HttpCalloutMock.class, new TelegramMock());
     }
 

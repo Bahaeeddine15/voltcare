@@ -173,8 +173,8 @@ System.enqueueJob(new PredictionQueueable());
 | BF-07 Tableau de bord | US-19 | — (vérification visuelle) | E2E-1 |
 | BF-08 Portail | US-21 à US-25 | `SignalementControllerTest`, `MesRechargesControllerTest`, Jest | E2E-5 à E2E-7 |
 | BF-09 Telegram | US-26 | `NotificationTelegramTest` | E2E-1, E2E-5 |
-| BF-10 Stripe (bonus) | US-27 | À définir si réalisé | — |
-| BF-11 Agentforce (bonus) | US-28 | À définir si réalisé | — |
+| BF-10 Stripe (bonus) | US-27 | `PaiementStripeControllerTest`, Jest | Carte de test `4242…` sur le portail |
+| BF-11 Agentforce (bonus) | US-28 | `ResumeBorneControllerTest`, Jest | Résumé généré depuis un ticket |
 | Sécurité, temps réel, limites, qualité | — | §5 | E2E-7 à E2E-9 |
 
 ---

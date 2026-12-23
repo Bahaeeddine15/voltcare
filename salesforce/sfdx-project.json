@@ -7,6 +7,10 @@
     {
       "path": "portail",
       "default": false
+    },
+    {
+      "path": "agentforce",
+      "default": false
     }
   ],
   "name": "salesforce",

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Montant_MAD__c</fullName>
+    <description>VC-55 : montant demandé au client, figé à l&apos;ouverture du paiement.</description>
+    <externalId>false</externalId>
+    <label>Montant (MAD)</label>
+    <precision>8</precision>
+    <required>false</required>
+    <scale>2</scale>
+    <trackTrending>false</trackTrending>
+    <type>Number</type>
+    <unique>false</unique>
+</CustomField>

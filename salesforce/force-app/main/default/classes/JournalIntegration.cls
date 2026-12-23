@@ -1,6 +1,6 @@
 /**
  * VC-88 — Journal centralise des integrations VoltCare.
- * Utilisable par la passerelle, l'API IA et Telegram.
+ * Utilisable par la passerelle, l'API IA, Telegram, Agentforce et Stripe.
  */
 public without sharing class JournalIntegration {
 
@@ -41,7 +41,9 @@ public without sharing class JournalIntegration {
             return;
         }
 
-        Database.insert(journaux, false);
+        // Mode système : le journal doit s'écrire même quand l'utilisateur connecté
+        // (technicien, client du portail) n'a aucun droit sur Integration_Log__c.
+        Database.insert(journaux, false, AccessLevel.SYSTEM_MODE);
     }
 
     private static String limiter(String valeur, Integer longueur) {

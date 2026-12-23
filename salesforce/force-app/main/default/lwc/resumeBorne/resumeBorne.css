@@ -1,0 +1,15 @@
+.attente {
+    min-height: 4rem;
+}
+.donnees {
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid #c9c9c9;
+    color: #3e3e3c;
+    font-size: 0.8125rem;
+}
+.avertissement {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.25rem;
+    background: #fef5e5;
+    color: #8c4b00;
+}

@@ -16,7 +16,15 @@
         <apexClass>SignalementController</apexClass>
         <enabled>true</enabled>
     </classAccesses>
-    <description>Définit les accès du client aux stations, bornes et incidents. VC-101 : page « Mon compte » (MonCompteController). Attribué automatiquement à l'inscription (VoltCareSelfRegHandler).</description>
+    <classAccesses>
+        <apexClass>PaiementStripeController</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <description>Accès du client du portail : stations, bornes, incidents, « Mon compte » (VC-101) et paiement d'une recharge avec Stripe (VC-55). Attribué automatiquement à l'inscription (VoltCareSelfRegHandler).</description>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>VoltCare_Stripe-Appel_Stripe</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
     <fieldPermissions>
         <editable>false</editable>
         <field>Borne__c.Puissance_Max_kW__c</field>
@@ -86,6 +94,16 @@
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>Station__c</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>UserExternalCredential</object>
         <viewAllFields>false</viewAllFields>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
