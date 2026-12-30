@@ -371,9 +371,9 @@ Exécuté sous Windows avec `.\simulator\demarrer.ps1`, passerelle connectée à
 | Réparation → « Disponible » | Réussi |
 | Arrêt : derniers statuts reçus, passerelle arrêtée | Réussi |
 | Session « En cours » puis « Terminée » (kWh, durée) | Réussi (constaté dans l'org le 30/12 sur les sessions du 09 au 14/12) |
-| Session « Interrompue » par une panne | Non vérifié dans Salesforce (4 sessions clôturées `Other` au démarrage) |
+| Session « Interrompue » par une panne | Réussi le 30/12 : SES-001678, `MRK-001`, `EmergencyStop`, 0,18 kWh |
 | Borne injoignable après 3 min, puis joignable | Injoignable : réussi (15 bornes, après l'arrêt du 14/12). Retour joignable : vérifié côté passerelle seulement (voir ci-dessous) |
-| `Mesure_Borne__c` créées (intervalle 1 min) | Événements vérifiés côté passerelle (voir ci-dessous) ; création dans Salesforce non vérifiée |
+| `Mesure_Borne__c` créées (intervalle 1 min) | Réussi le 30/12 (org de démo, au moins 10 bornes à 23:09 UTC) |
 | Vue « Erreurs des dernières 24 h » vide | Non vérifié |
 
 Délais mesurés avec `LastModifiedDate − Date_Dernier_Statut__c` sur `MRK-001` (horodatages à la seconde, soit environ 1 à 2 s) :
