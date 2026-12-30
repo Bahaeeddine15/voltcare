@@ -16,7 +16,9 @@ La démonstration couvre :
 
 **Durée indicative : 5 à 7 minutes**, selon le temps nécessaire à l'apparition des événements.
 
-> La création automatique du ticket de panne, son affectation, la notification Telegram et le tableau de bord arrivent aux sprints 6 et 7 (test E2E-1 complet).
+- Résumé IA de la borne (Agentforce) et paiement d'une recharge (Stripe, mode test) : partie 3 ter.
+
+> Prévoir environ 3 minutes de plus pour la partie 3 ter.
 
 ## 2. Préparation
 
@@ -286,6 +288,41 @@ Le score est recalculé chaque heure à HH:05 par Salesforce (`docs/ia/VC-96(VC-
 
 Sans le script d'historique, une borne mise en usure monte à ≈ 55 « Moyen » après une heure, puis grimpe à mesure que les heures chaudes s'accumulent.
 
+## 3 ter. Résumé IA et paiement (VC-56 et VC-55)
+
+### À faire le jour même, avant la démonstration
+
+Depuis `salesforce\`, **dans cet ordre** (les mesures fictives doivent dater du jour) :
+
+```powershell
+sf apex run --file scripts/apex/historique-mesures-demo.apex --target-org voltcare-demo
+sf apex run --file scripts/apex/tendance-temperature-demo.apex --target-org voltcare-demo
+sf apex run --file scripts/apex/lancerScoreRisque.apex --target-org voltcare-demo
+```
+
+- Attendre environ 30 secondes, puis vérifier que MRK-001 a un score élevé (≈ 85).
+- Ces scripts font passer MRK-001 et RBT-003 au-dessus de 70 : si aucun ticket n'est ouvert, un ticket préventif est créé et une **vraie alerte Telegram** part.
+- Portail : se connecter avec le compte client de démo dans une fenêtre privée, ouvrir « Mes recharges » (le premier chargement est lent) et vérifier qu'il reste **au moins une session « Terminée » non payée**.
+- Chaque clic sur « Générer le résumé » consomme une requête Einstein, en nombre limité : ne pas multiplier les essais.
+
+### Résumé IA de la borne (≈ 1 min 30)
+
+1. Connecté en technicien, ouvrir un ticket affecté, par exemple celui de MRK-001.
+2. Carte **« Résumé IA de la borne »** → **Générer le résumé**.
+3. **À montrer :** pannes récentes, température « en hausse », score et facteurs en clair, points à vérifier sur place.
+4. Cliquer sur **« Voir les données utilisées »** : l'IA ne fait que rédiger, les chiffres sont calculés par Apex.
+
+**Plan B :** si Agentforce ne répond pas, la carte affiche quand même les données de la borne. C'est un comportement prévu, à expliquer au jury.
+
+### Paiement d'une recharge (≈ 1 min 30)
+
+1. Portail → « Mes recharges » → **Payer** sur une session « Terminée ».
+2. Page Stripe : carte `4242 4242 4242 4242`, date future, CVC et nom quelconques.
+3. Retour sur le portail : message vert, session **« Payée »**.
+4. **À dire :** la carte est saisie chez Stripe ; Salesforce interroge ensuite Stripe avant d'enregistrer le paiement. Aucun argent réel : une clé de production est refusée.
+
+**Plan B :** si le retour vers le portail est long, rouvrir « Mes recharges » dans un nouvel onglet : la page vérifie elle-même le paiement en attente. Ne pas payer une seconde fois.
+
 ## 4. Vérification finale
 
 Après l'arrêt, depuis la racine du projet, exécuter :
@@ -333,10 +370,10 @@ Exécuté sous Windows avec `.\simulator\demarrer.ps1`, passerelle connectée à
 | Délai mesuré n° 1 / 2 / 3 (objectif < 10 s) | **1 s / 1 s / 2 s** |
 | Réparation → « Disponible » | Réussi |
 | Arrêt : derniers statuts reçus, passerelle arrêtée | Réussi |
-| Session « En cours » puis « Terminée » (kWh, durée) | Non testé |
+| Session « En cours » puis « Terminée » (kWh, durée) | Réussi (constaté dans l'org le 30/12 sur les sessions du 09 au 14/12) |
 | Session « Interrompue » par une panne | Non vérifié dans Salesforce (4 sessions clôturées `Other` au démarrage) |
-| Borne injoignable après 3 min, puis joignable | Non testé |
-| `Mesure_Borne__c` créées (intervalle 1 min) | Non testé |
+| Borne injoignable après 3 min, puis joignable | Injoignable : réussi (15 bornes, après l'arrêt du 14/12). Retour joignable : vérifié côté passerelle seulement (voir ci-dessous) |
+| `Mesure_Borne__c` créées (intervalle 1 min) | Événements vérifiés côté passerelle (voir ci-dessous) ; création dans Salesforce non vérifiée |
 | Vue « Erreurs des dernières 24 h » vide | Non vérifié |
 
 Délais mesurés avec `LastModifiedDate − Date_Dernier_Statut__c` sur `MRK-001` (horodatages à la seconde, soit environ 1 à 2 s) :
@@ -348,6 +385,25 @@ Délais mesurés avec `LastModifiedDate − Date_Dernier_Statut__c` sur `MRK-001
 | 3 | `panne MRK-001 GroundFailure` | 23:32:30 | 23:32:32 | 2 s |
 
 Remarque : au démarrage, la fenêtre du CSMS affiche une trace `opening handshake failed` : elle vient de la vérification du port 9000 par le script (connexion ouverte puis fermée sans requête WebSocket) et est sans conséquence.
+
+### Passerelle en mode affichage seul — test du 30/12/2026 (Linux, sans Salesforce)
+
+`MRK-001` et `MRK-002`, `AGREGATION_INTERVALLE_MINUTES=1`, mesures toutes les 10 s, heartbeat toutes les 30 s.
+
+| Vérification | Résultat |
+|---|---|
+| `SESSION_DEBUT` puis `SESSION_FIN` avec compteurs | Réussi (7 sessions) |
+| `MESURE_AGREGEE` chaque minute (température, tension, puissance, énergie) | Réussi (9 événements) |
+| `MRK-002` coupée à 22:54:39 → `INJOIGNABLE` | Réussi à 22:57:32 (dernier message environ 3 min avant) |
+| `MRK-002` relancée à 22:58:14 → `JOIGNABLE` | Réussi à 22:58:14 |
+
+### Résumé IA et paiement — test du 23/12/2026 sur l'org de démo
+
+| Vérification | Résultat |
+|---|---|
+| Résumé généré par l'administrateur, puis par le technicien depuis son ticket (CAS-002) | Réussi |
+| Résumé de MRK-001 : température en hausse, score 87, niveau Élevé | Réussi |
+| Paiement de 10,00 MAD avec la carte de test, session « Payée » | Réussi (retour vers le portail lent) |
 
 ## 6. Remarque sur Linux et macOS
 
